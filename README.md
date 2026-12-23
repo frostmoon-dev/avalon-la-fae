@@ -42,3 +42,7 @@ On a phone, the left thumb walks and the right thumb looks.
 | `js/main.js` | the visitor, camera, input, main loop |
 
 The story, characters, art and music are original to this project.
+
+## Picture characters
+
+`js/cutout.js` stands a transparent PNG up in the 3D world, turns it to face the camera, lights it for the time of day and gives it a shadow of its own outline. The visitor uses `art/visitor.png`, which is not in the repository yet; without it the game shows the 3D figure. Menu > Picture character switches back to the 3D figure.

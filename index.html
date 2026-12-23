@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Thistlewake</title>
-<meta name="claude:search" content="Thistlewake is a 3D open-world exploration game set on a fae version of Britain. The player walks between Dover, London, Salisbury, Eryri, Sherwood, York, Edinburgh and Orkney, relights eight lamps, reads fairies' shadows to catch their lies, duels three knights and survives the night. Low-poly heather moors, teal sea and a red-coated visitor. A browser adventure game with four endings.">
+<meta name="claude:search" content="Thistlewake is a 3D open-world exploration game set on a fae version of Britain. The player walks between Dover, London, Salisbury, Eryri, Sherwood, York, Edinburgh and Orkney, relights eight lamps, reads fairies' shadows to catch their lies, duels three knights and survives the night. Low-poly heather moors, teal sea and an illustrated lantern-carrying visitor. A browser adventure game with four endings.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Grenze+Gotisch:wght@500;600&display=swap">
 <link rel="stylesheet" href="css/style.css">
@@ -38,7 +38,7 @@
     <div id="start" hidden><button id="go">Step ashore</button><button id="again" hidden>Begin again</button></div>
     <dl id="keys"><dt>W A S D</dt><dd>walk</dd><dt>Drag</dt><dd>look around</dd><dt>Shift</dt><dd>run</dd><dt>Space</dt><dd>jump</dd><dt>E</dt><dd>speak, wake, pick up</dd><dt>F</dt><dd>raise lantern</dd><dt>M / J</dt><dd>map, journal</dd></dl>
     <p id="touchKeys">Left thumb walks, right thumb looks. Push the stick to its edge to run.</p>
-    <div id="opts"><label><input type="checkbox" id="oSound" checked> Sound</label><label>Look speed <input type="range" id="oLook" min="0.4" max="2" step="0.1" value="1"></label></div>
+    <div id="opts"><label><input type="checkbox" id="oSound" checked> Sound</label><label><input type="checkbox" id="oPic" checked> Picture character</label><label>Look speed <input type="range" id="oLook" min="0.4" max="2" step="0.1" value="1"></label></div>
   </div>
 </section>
 <section id="end" hidden><div><h1></h1><div id="endText"></div><dl id="endStats"></dl><button id="endGo">Return to the island</button></div></section>
@@ -49,6 +49,7 @@
 <script src="js/nature.js"></script>
 <script src="js/sound.js"></script>
 <script src="js/people.js"></script>
+<script src="js/cutout.js"></script>
 <script src="js/danger.js"></script>
 <script src="js/story.js"></script>
 <script src="js/main.js"></script>
