@@ -26,7 +26,7 @@ T.goal = () => {
 const dist = p => Math.hypot(p.x - T.me.x, p.z - T.me.z);
 
 // ---- conversation
-let who = null; T.talking = () => !!who;
+let who = null; T.talking = () => !!who; T.talkingTo = () => who;
 const show = (text, opts, art) => { $('tText').textContent = text; $('tShadow').hidden = !art; if (art) { const c = $('tShadow').firstElementChild.getContext('2d'); c.clearRect(0, 0, 256, 256); c.drawImage(art, 0, 0); } const box = $('tOpts'); box.replaceChildren(); opts.forEach(([label, fn, cls], i) => { const b = el('button', '', cls); b.append(el('b', String(i + 1)), label); b.onclick = fn; box.append(b); }); $('talk').scrollTop = 0; };
 T.pick = n => $('tOpts').children[n]?.click();
 const open = (name, title) => { $('tName').replaceChildren(name, el('span', title)); $('talk').hidden = false; $('hud').style.visibility = 'hidden'; document.exitPointerLock?.(); };

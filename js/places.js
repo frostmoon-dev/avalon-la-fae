@@ -22,10 +22,22 @@ T.blocked = (x, y, z) => { for (const o of near(x, z)) { if (o.deck !== undefine
 
 // ---- building kit: collects coloured shapes, then bakes them into one mesh
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1);
+// drawn surfaces: picture, metres before it repeats, its average colour (so each town keeps its own tint)
+const SURF = { roof: ['art/roof.webp', 5, [.185, .188, .171]], stone: ['art/stone.webp', 5.4, [.355, .35, .307]], wood: ['art/wood.webp', 3.4, [.188, .16, .12]], rock: ['art/rock.webp', 6.5, [.299, .29, .245]] }, made = {};
+const surface = T.surface = s => made[s] ||= (() => {
+  const U = { sm: { value: null }, sOn: { value: 0 } }, m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), v = SURF[s][2].map(n => n.toFixed(3));
+  m.onBeforeCompile = q => { Object.assign(q.uniforms, U); q.vertexShader = 'varying vec2 su;\n' + q.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nsu=uv;'); q.fragmentShader = 'varying vec2 su;uniform sampler2D sm;uniform float sOn;\n' + q.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb*=mix(vec3(1.),clamp(texture2D(sm,su).rgb/vec3(${v}),.12,2.),sOn);`); }; m.customProgramCacheKey = () => 'surf' + s;
+  T.picture(SURF[s][0], t => { U.sm.value = t; U.sOn.value = 1; (T.surfReady ||= {})[s] = true; }); return m;
+})();
+// lay a picture flat on every triangle: along it and up it, so tiles follow the slope of a roof
+const A1 = new THREE.Vector3(), B1 = new THREE.Vector3(), C1 = new THREE.Vector3(), N1 = new THREE.Vector3(), T1 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+const flat = T.flat = (g, out, size, o = {}, off = 0) => { const p = g.attributes.position, sc = [o.sx || 1, o.sy || 1, o.sz || 1]; for (let i = 0; i < p.count; i += 3) { const q = [A1, B1, C1]; q.forEach((v, k) => v.set(p.getX(i + k) * sc[0], p.getY(i + k) * sc[1], p.getZ(i + k) * sc[2])); N1.copy(B1).sub(A1).cross(T1.copy(C1).sub(A1)).normalize(); const top = Math.abs(N1.y) > .985; if (top) T1.set(1, 0, 0); else T1.copy(UP).cross(N1).normalize(); const w = top ? new THREE.Vector3(0, 0, -1) : N1.clone().cross(T1); for (const v of q) out.push(v.dot(T1) / size + off, v.dot(w) / size); } };
 class Kit {
-  constructor(town) { for (const q of 'abde') this[q] = { p: [], n: [], c: [] }; this.w = { p: [], n: [], c: [], u: [] }; this.skin = T.wallArt[town]; this.town = town; }
+  constructor(town) { for (const q of 'abde') this[q] = { p: [], n: [], c: [] }; this.w = {}; this.sf = {}; this.cur = null; this.skin = T.wallArt[town]; this.town = town; }
+  as(s) { this.cur = s || null; return this; } // what the next shapes are made of: roof, stone, wood or rock
   add(g, color, x, y, z, o = {}) {
-    const t = o.plain ? (o.glow ? this.e : this.d) : o.glow ? this.b : this.a; g = g.index ? g.toNonIndexed() : g;
+    const sf = o.plain || o.glow ? null : 's' in o ? o.s : this.cur, t = o.plain ? (o.glow ? this.e : this.d) : o.glow ? this.b : sf ? (this.sf[sf] ||= { p: [], n: [], c: [], u: [] }) : this.a; g = g.index ? g.toNonIndexed() : g;
+    if (sf) flat(g, t.u, SURF[sf][1], o, x * .137 + z * .071);
     M.compose(V.set(x, y, z), Q.setFromEuler(E.set(o.rx || 0, o.ry || 0, o.rz || 0, 'YXZ')), S.set(o.sx || 1, o.sy || 1, o.sz || 1)); g.applyMatrix4(M);
     const c = new THREE.Color(color), j = o.glow ? 1 : .92 + rnd() * .16; for (const v of g.attributes.position.array) t.p.push(v); for (const v of g.attributes.normal.array) t.n.push(v);
     for (let i = 0; i < g.attributes.position.count; i++) t.c.push(c.r * j, c.g * j, c.b * j); return this;
@@ -34,39 +46,48 @@ class Kit {
   cyl(a, b, h, n, c, x, y, z, o) { return this.add(new THREE.CylinderGeometry(a, b, h, n).translate(0, h / 2, 0), c, x, y, z, o); }
   gable(w, h, d, c, x, y, z, o) { // ridge runs along d
     const a = [-w/2,0,d/2, w/2,0,d/2, 0,h,d/2, w/2,0,-d/2, -w/2,0,-d/2, 0,h,-d/2, w/2,0,d/2, w/2,0,-d/2, 0,h,-d/2, w/2,0,d/2, 0,h,-d/2, 0,h,d/2, -w/2,0,-d/2, -w/2,0,d/2, 0,h,d/2, -w/2,0,-d/2, 0,h,d/2, 0,h,-d/2];
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); g.computeVertexNormals(); return this.add(g, c, x, y, z, o);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); g.computeVertexNormals(); return this.add(g, c, x, y, z, { s: 'roof', ...o });
   }
   blob(r, c, x, y, z, o) { return this.add(new THREE.IcosahedronGeometry(r, 1), c, x, y, z, o); }
-  geom(t) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(t.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(t.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(t.c, 3)); return g; }
-  // painted walls laid just outside a box: door pictures front and back, the third picture on the sides. v = [bottom, top] of the picture to show
-  walls(w, h, d, y0, v, doors, tint, x, y, z, o) {
-    M.compose(V.set(x, y, z), Q.setFromEuler(E.set(0, o.ry || 0, o.rz || 0, 'YXZ')), S.set(1, 1, 1)); const g = .035, W = w / 2, D = d / 2, t = this.w, n = new THREE.Vector3();
-    [[0, 0, 1, W, D], [0, 0, -1, W, D], [1, 0, 0, D, W], [-1, 0, 0, D, W]].forEach(([nx, ny, nz, half, out], i) => {
-      const pan = i < 2 ? doors[i] : 2, flip = i < 2 ? doors[2] : i === 3, u0 = (pan + .004) / 3, u1 = (pan + .996) / 3; n.set(nx, ny, nz).transformDirection(M);
-      for (const [a, b] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) { V.set(nz * a * half + nx * (out + g), y0 + b * h, -nx * a * half + nz * (out + g)).applyMatrix4(M); t.p.push(V.x, V.y, V.z); t.n.push(n.x, n.y, n.z); t.c.push(tint, tint, tint); t.u.push((a > 0) !== flip ? u1 : u0, v[b]); }
-    });
+  geom(t) { const g = new THREE.BufferGeometry(); if (t.u) g.setAttribute('uv', new THREE.Float32BufferAttribute(t.u, 2)); g.setAttribute('position', new THREE.Float32BufferAttribute(t.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(t.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(t.c, 3)); return g; }
+  // one painted quad: four corners (local), the piece of picture to show, all placed by M
+  quad(src, pts, uv, tint, M) {
+    const t = (this.w[src] ||= { p: [], n: [], c: [], u: [] }), P = pts.map(p => new THREE.Vector3(...p).applyMatrix4(M)), n = P[1].clone().sub(P[0]).cross(P[2].clone().sub(P[0])).normalize(), [a, b, c, d] = uv, U = [[a, b], [c, b], [c, d], [a, d]];
+    for (const q of [0, 1, 2, 0, 2, 3]) { t.p.push(P[q].x, P[q].y, P[q].z); t.n.push(n.x, n.y, n.z); t.c.push(tint, tint, tint); t.u.push(...U[q]); }
   }
-  bake(scene) { if (this.w.p.length || this.d.p.length || this.e.p.length) this.dress(scene); if (this.a.p.length) { const m = new THREE.Mesh(this.geom(this.a), T.matStone); m.castShadow = m.receiveShadow = true; scene.add(m); } if (this.b.p.length) scene.add(new THREE.Mesh(this.geom(this.b), T.matGlow)); }
+  // painted walls laid just outside a box. uv(i) gives the piece for front, back, right and left
+  sides(src, w, h, d, y0, uv, tint, x, y, z, o) {
+    M.compose(V.set(x, y, z), Q.setFromEuler(E.set(0, o.ry || 0, o.rz || 0, 'YXZ')), S.set(1, 1, 1)); const m = M.clone(), g = .035, W = w / 2, D = d / 2;
+    [[0, 1, W, D], [0, -1, W, D], [1, 0, D, W], [-1, 0, D, W]].forEach(([nx, nz, half, out], i) => { const at = (a, b) => [nz * a * half + nx * (out + g), y0 + b * h, -nx * a * half + nz * (out + g)]; this.quad(src, [at(-1, 0), at(1, 0), at(1, 1), at(-1, 1)], uv(i), tint, m); });
+  }
+  // a house: door pictures front and back, the third picture on the sides. v = [bottom, top] of the picture to show
+  walls(w, h, d, y0, v, doors, tint, x, y, z, o) { this.sides(this.skin.src, w, h, d, y0, i => { const pan = i < 2 ? doors[i] : 2, flip = i < 2 ? doors[2] : i === 3, a = (pan + .009) / 3, b = (pan + .991) / 3; return flip ? [b, v[0], a, v[1]] : [a, v[0], b, v[1]]; }, tint, x, y, z, o); }
+  bake(scene) {
+    const out = [], put = (g, m) => { const q = new THREE.Mesh(g, m); q.castShadow = q.receiveShadow = m !== T.matGlow; scene.add(q); out.push(q); }; if (Object.keys(this.w).length || this.d.p.length || this.e.p.length) this.dress(scene);
+    if (this.a.p.length) put(this.geom(this.a), T.matStone); if (this.b.p.length) put(this.geom(this.b), T.matGlow); for (const s in this.sf) put(this.geom(this.sf[s]), surface(s)); return out;
+  }
   // plain doors and windows show until the painted walls have loaded, and stay if they never do
   dress(scene) {
-    const plain = [new THREE.Mesh(this.geom(this.d), T.matStone), new THREE.Mesh(this.geom(this.e), T.matGlow)]; scene.add(...plain); if (!this.w.p.length) return;
-    const g = this.geom(this.w); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.w.u, 2)); const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    mat.onBeforeCompile = q => { q.uniforms.night = T.sky.night; q.fragmentShader = 'uniform float night;\n' + q.fragmentShader.replace('#include <map_fragment>', `vec4 pic=texture2D(map,vMapUv); float lit=smoothstep(.36,.62,pic.r)*smoothstep(.2,.4,pic.r-pic.b); float lum=dot(pic.rgb,vec3(.3,.6,.1));
-      diffuseColor.rgb*=mix(pow(pic.rgb,vec3(.88))*1.9,mix(vec3(.16,.23,.29)*(.35+lum*1.5),pic.rgb,night),lit);`).replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=pic.rgb*(lit*night*1.25+.16*(1.-night)*(1.-lit));'); };
-    const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.visible = false; scene.add(m);
-    new THREE.TextureLoader().load(this.skin.src, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; mat.map = t; mat.needsUpdate = true; m.visible = true; for (const q of plain) q.visible = false; (T.wallsReady ||= {})[this.town] = true; });
+    const plain = [new THREE.Mesh(this.geom(this.d), T.matStone), new THREE.Mesh(this.geom(this.e), T.matGlow)]; scene.add(...plain); const srcs = Object.keys(this.w); let left = srcs.length;
+    for (const src of srcs) {
+      const g = this.geom(this.w[src]), { gain = 1.9, disc = [0, 0, 1, 1, 0] } = Object.values(T.wallArt).find(a => a.src === src), mat = new THREE.MeshLambertMaterial({ vertexColors: true }), k = gain.toFixed(2);
+      mat.onBeforeCompile = q => { q.uniforms.night = T.sky.night; q.fragmentShader = 'uniform float night;\n' + q.fragmentShader.replace('#include <map_fragment>', `vec4 pic=texture2D(map,vMapUv); float lit=smoothstep(.36,.62,pic.r)*smoothstep(.2,.4,pic.r-pic.b); float lum=dot(pic.rgb,vec3(.3,.6,.1)); vec2 dq=(vMapUv-vec2(${disc[0].toFixed(3)},${disc[1].toFixed(3)}))/vec2(${disc[2].toFixed(3)},${disc[3].toFixed(3)}); float face=smoothstep(1.03,.97,length(dq))*${disc[4].toFixed(2)}; lit*=1.-face;
+      diffuseColor.rgb*=mix(pow(pic.rgb,vec3(.88))*${k},mix(vec3(.16,.23,.29)*(.35+lum*1.5),pic.rgb,night),lit);`).replace('#include <emissivemap_fragment>', `totalEmissiveRadiance+=pic.rgb*(lit*night*1.25+${(gain * .084).toFixed(3)}*(1.-night)*(1.-lit)+face*night*vec3(1.,.78,.45));`); }; mat.customProgramCacheKey = () => 'wall' + k + disc;
+      const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.visible = false; scene.add(m);
+      T.picture(src, t => { mat.map = t; mat.needsUpdate = true; m.visible = true; if (!--left) { for (const q of plain) q.visible = false; if (this.town) (T.wallsReady ||= {})[this.town] = true; } });
+    }
   }
 }
 // painted house walls: three pictures side by side. floors: where each storey starts, measured up from the bottom edge
-T.wallArt = { london: { src: 'art/walls-london.jpg', floors: [.024, .312, .555, .797, 1] } };
+T.wallArt = { london: { src: 'art/walls-london.jpg', floors: [.024, .312, .555, .797, 1] }, dover: { src: 'art/walls-dover.webp', floors: [0, .271, .507, .747, .986], gain: 1.05 }, clock: { src: 'art/clock-london.webp', gain: 1.9, disc: [.5, .839, .148, .084, 1] }, light: { src: 'art/light-dover.webp', gain: 1.05 } };
 T.Kit = Kit; const pick = T.rng(777);
 
 // A crooked fae townhouse: upper floors lean out, roof is too big, windows light at dusk
 const house = (k, x, z, ry, w, d, h, wall, roof, y = T.height(x, z) - .8) => {
   const lean = (rnd() - .5) * .07, c = Math.cos(ry), s = Math.sin(ry), o = { ry, rz: lean }, h1 = h * .45, at = (u, v) => [x + u * c + v * s, z - u * s + v * c];
-  k.box(w, h1 + .8, d, wall, x, y, z, o).box(w * 1.12, h - h1, d * 1.1, wall, x, y + h1 + .8, z, o).box(w * 1.16, .35, d * 1.14, '#3b3038', x, y + h1 + .6, z, o);
+  const was = k.cur; k.as('stone').box(w, h1 + .8, d, wall, x, y, z, o).box(w * 1.12, h - h1, d * 1.1, wall, x, y + h1 + .8, z, o).as('wood').box(w * 1.16, .35, d * 1.14, '#3b3038', x, y + h1 + .6, z, o).as('stone');
   k.gable(w * 1.35, w * (.75 + rnd() * .35), d * 1.25, roof, x, y + h + .7, z, o);
-  { const [a, b] = at(w * .28, d * .25); k.box(1, w * .9, 1, '#6d5a5c', a, y + h + .8, b, o); }
+  { const [a, b] = at(w * .28, d * .25); k.box(1, w * .9, 1, '#6d5a5c', a, y + h + .8, b, o).as(was); }
   for (const f of [1, -1]) { const [a, b] = at(0, f * d * .505); k.box(1.2, 2.3, .15, '#2c2a35', a, y + .8, b, { ry, plain: 1 });
     for (let q = 0; q < Math.max(1, Math.floor((h - h1) / 3.2)); q++) for (const u of [-.27, .27]) if (rnd() < .8) { const [a, b] = at(u * w, f * d * .556); k.box(1, 1.35, .12, '#ffd58a', a, y + h1 + 1.7 + q * 3, b, { ry, glow: 1, plain: 1 }); } }
   if (k.skin) {
@@ -75,42 +96,46 @@ const house = (k, x, z, ry, w, d, h, wall, roof, y = T.height(x, z) - .8) => {
   }
   T.solidBox(x, z, w * 1.05, d * 1.05, ry, y + h + 3);
 };
-const tower = (k, x, z, r, h, wall, roof, y = T.height(x, z) - 1.5, seg = 10) => { k.cyl(r, r * 1.12, h, seg, wall, x, y, z).cyl(r * 1.2, r * 1.05, 1.4, seg, wall, x, y + h - .6, z); if (roof) k.cyl(0, r * 1.45, r * 2.6, seg, roof, x, y + h + .8, z); for (let i = 0; i < 3; i++) { const a = rnd() * 6.28; k.box(.8, 1.7, .3, '#ffd58a', x + Math.sin(a) * r * 1.03, y + h * (.4 + i * .17), z + Math.cos(a) * r * 1.03, { ry: a, glow: 1 }); } T.solidRound(x, z, r * 1.12, y + h); };
-const wall = (k, x1, z1, x2, z2, h, t, c) => { const l = Math.hypot(x2 - x1, z2 - z1), ry = Math.atan2(-(z2 - z1), x2 - x1), x = (x1 + x2) / 2, z = (z1 + z2) / 2, y = Math.min(T.height(x1, z1), T.height(x2, z2), T.height(x, z)) - 1.5; k.box(l + .6, h + 1.5, t, c, x, y, z, { ry }); for (let i = 1; i < l; i += 2.6) { const u = i - l / 2; for (const f of [1, -1]) k.box(1.3, 1.1, .5, c, x + u * Math.cos(ry) + f * (t / 2 - .25) * Math.sin(ry), y + h + 1.5, z - u * Math.sin(ry) + f * (t / 2 - .25) * Math.cos(ry), { ry }); } T.solidBox(x, z, l + .6, t, ry, y + h + 2); };
-const slab = (k, x, z, w, h, d, ry, c, tilt = 0) => { const y = T.height(x, z) - 1; k.add(new THREE.CylinderGeometry(w * .36, w * .56, h, 5).translate(0, h / 2, 0), c, x, y, z, { ry, rz: tilt, sz: d / w }); T.solidRound(x, z, Math.max(w, d) * .4, y + h); };
-const arch = (k, x, z, w, h, ry, c, broken) => { const cs = Math.cos(ry), s = Math.sin(ry), y = T.height(x, z) - 1; for (const f of [-1, 1]) { k.box(1.5, h, 1.7, c, x + f * w / 2 * cs, y, z - f * w / 2 * s, { ry }); T.solidRound(x + f * w / 2 * cs, z - f * w / 2 * s, 1, y + h); } const n = 9; for (let i = 0; i <= n; i++) { if (broken && i > n * .55) break; const a = Math.PI * (i / n), u = Math.cos(a) * w / 2, v = Math.sin(a) * w * .75; k.box(1.9, 1.5, 1.7, c, x + u * cs, y + h + v - .7, z - u * s, { ry, rz: a + Math.PI / 2 }); } };
-const boat = (k, x, z, ry, sail) => { for (const f of [-1, 1]) k.box(.4, 1.7, 8, '#5b4337', x + f * 1.4 * Math.cos(ry), -.5, z - f * 1.4 * Math.sin(ry), { ry, rz: -f * .3 }); k.box(2.6, .3, 7.4, '#8b6a50', x, -.1, z, { ry }).cyl(.12, .16, 9, 6, '#5b4337', x, 0, z); if (sail) k.add(new THREE.CylinderGeometry(3.4, 4.2, 5.4, 8, 1, true, -.6, 1.2), sail, x - 3 * Math.sin(ry), 5.6, z - 3 * Math.cos(ry), { ry }); k.add(new THREE.ConeGeometry(1.6, 2.4, 4), '#5b4337', x + 4.6 * Math.sin(ry), .5, z + 4.6 * Math.cos(ry), { ry, rx: 1.57 }); };
+const tower = (k, x, z, r, h, wall, roof, y = T.height(x, z) - 1.5, seg = 10, plain) => { const was = k.cur; k.as('stone').cyl(r, r * 1.12, h, seg, wall, x, y, z).cyl(r * 1.2, r * 1.05, 1.4, seg, wall, x, y + h - .6, z); if (roof) k.cyl(0, r * 1.45, r * 2.6, seg, roof, x, y + h + .8, z, { s: 'roof' }); k.as(was); for (let i = 0; i < 3; i++) { const a = rnd() * 6.28; k.box(.8, 1.7, .3, '#ffd58a', x + Math.sin(a) * r * 1.03, y + h * (.4 + i * .17), z + Math.cos(a) * r * 1.03, { ry: a, glow: 1, plain }); } T.solidRound(x, z, r * 1.12, y + h); };
+const wall = (k, x1, z1, x2, z2, h, t, c) => { const l = Math.hypot(x2 - x1, z2 - z1), ry = Math.atan2(-(z2 - z1), x2 - x1), x = (x1 + x2) / 2, z = (z1 + z2) / 2, y = Math.min(T.height(x1, z1), T.height(x2, z2), T.height(x, z)) - 1.5; k.box(l + .6, h + 1.5, t, c, x, y, z, { ry, s: 'stone' }); for (let i = 1; i < l; i += 2.6) { const u = i - l / 2; for (const f of [1, -1]) k.box(1.3, 1.1, .5, c, x + u * Math.cos(ry) + f * (t / 2 - .25) * Math.sin(ry), y + h + 1.5, z - u * Math.sin(ry) + f * (t / 2 - .25) * Math.cos(ry), { ry, s: 'stone' }); } T.solidBox(x, z, l + .6, t, ry, y + h + 2); };
+const slab = (k, x, z, w, h, d, ry, c, tilt = 0) => { const y = T.height(x, z) - 1; k.add(new THREE.CylinderGeometry(w * .36, w * .56, h, 5).translate(0, h / 2, 0), c, x, y, z, { ry, rz: tilt, sz: d / w, s: 'rock' }); T.solidRound(x, z, Math.max(w, d) * .4, y + h); };
+const arch = (k, x, z, w, h, ry, c, broken) => { const cs = Math.cos(ry), s = Math.sin(ry), y = T.height(x, z) - 1; for (const f of [-1, 1]) { k.box(1.5, h, 1.7, c, x + f * w / 2 * cs, y, z - f * w / 2 * s, { ry, s: 'stone' }); T.solidRound(x + f * w / 2 * cs, z - f * w / 2 * s, 1, y + h); } const n = 9; for (let i = 0; i <= n; i++) { if (broken && i > n * .55) break; const a = Math.PI * (i / n), u = Math.cos(a) * w / 2, v = Math.sin(a) * w * .75; k.box(1.9, 1.5, 1.7, c, x + u * cs, y + h + v - .7, z - u * s, { ry, rz: a + Math.PI / 2, s: 'stone' }); } };
+const boat = (k, x, z, ry, sail) => { k.as('wood'); for (const f of [-1, 1]) k.box(.4, 1.7, 8, '#5b4337', x + f * 1.4 * Math.cos(ry), -.5, z - f * 1.4 * Math.sin(ry), { ry, rz: -f * .3 }); k.box(2.6, .3, 7.4, '#8b6a50', x, -.1, z, { ry }).cyl(.12, .16, 9, 6, '#5b4337', x, 0, z); if (sail) k.add(new THREE.CylinderGeometry(3.4, 4.2, 5.4, 8, 1, true, -.6, 1.2), sail, x - 3 * Math.sin(ry), 5.6, z - 3 * Math.cos(ry), { ry }); k.add(new THREE.ConeGeometry(1.6, 2.4, 4), '#5b4337', x + 4.6 * Math.sin(ry), .5, z + 4.6 * Math.cos(ry), { ry, rx: 1.57 }).as(); };
 
 const build = {
   dover(k, p) {
     // jetty and ferry: the way in
     let x = p.x, z = p.z; while (T.height(x, z) > .4 && x < 640) { x += .72; z += .69; }
     T.arrival = { x: x + 13, z: z + 12.5, y: 2.4 }; const ry = Math.atan2(.72, .69);
-    for (let i = -4; i < 14; i++) { const a = x + i * 1.44, b = z + i * 1.38; k.box(4.6, .3, 1.75, i % 2 ? '#8a6c54' : '#7b5f4a', a, 2.05, b, { ry }); if (i % 3 === 0) for (const f of [-1, 1]) k.cyl(.22, .26, 9, 6, '#5b4337', a + f * 2.2 * .69, -5.6, b - f * 2.2 * .72); }
-    deck(x + 6.5, z + 6.2, 4.6, 38, ry, 2.35); boat(k, x + 21, z + 13, ry, '#eee6d2');
+    k.as('wood'); for (let i = -4; i < 14; i++) { const a = x + i * 1.44, b = z + i * 1.38; k.box(4.6, .3, 1.75, i % 2 ? '#8a6c54' : '#7b5f4a', a, 2.05, b, { ry }); if (i % 3 === 0) for (const f of [-1, 1]) k.cyl(.22, .26, 9, 6, '#5b4337', a + f * 2.2 * .69, -5.6, b - f * 2.2 * .72); }
+    k.as(); deck(x + 6.5, z + 6.2, 4.6, 38, ry, 2.35); boat(k, x + 21, z + 13, ry, '#eee6d2');
     // two chalk doorposts and a lighthouse
     for (const f of [-1, 1]) slab(k, p.x + 22 + f * 7, p.z + 22 - f * 7, 5, 17, 3.4, .8, '#f3f0e6', f * .05);
-    tower(k, p.x - 14, p.z + 26, 4.6, 26, '#efe9dc', '#c4553f', undefined, 8);
+    tower(k, p.x - 14, p.z + 26, 4.6, 26, '#efe9dc', '#7d4038', undefined, 8, 1);
+    { const lx = p.x - 14, lz = p.z + 26, y = T.height(lx, lz) - 1.5, m = new THREE.Matrix4().makeTranslation(lx, y, lz), R = v => 5.152 - .552 * v / 26 + .05, at = (i, v) => { const a = i / 8 * 6.2832; return [Math.sin(a) * R(v), v, Math.cos(a) * R(v)]; }; // the picture goes round twice, turned over the second time so its edges meet
+      for (let i = 0; i < 8; i++) { const u = q => i < 4 ? q / 4 : 1 - q / 4, q = i % 4; k.quad(T.wallArt.light.src, [at(i, 1.2), at(i + 1, 1.2), at(i + 1, 25.4), at(i, 25.4)], [u(q), .002, u(q + 1), .998], 1, m); } }
     const w = '#e9e0cd', r = ['#46606e', '#5d4a68', '#9c5442']; for (const [a, b, q] of [[-34, -10, .3], [-20, -16, .8], [-4, -26, 1.5], [15, -22, 2.1], [26, -8, 2.7]]) house(k, p.x + a, p.z + b, q, 6, 7, 6 + rnd() * 2, w, r[Math.floor(rnd() * 3)]);
   },
   london(k) {
     const cx = 345, dark = ['#4a3f4b', '#59454a', '#3d4753'], roof = ['#2e6b6c', '#37566f', '#7b3f4e'];
-    k.box(13, 1.3, 78, '#8d8791', cx, 6.4, 669); deck(cx, 669, 13, 78, 0, 7.7);
+    k.as('stone').box(13, 1.3, 78, '#8d8791', cx, 6.4, 669); deck(cx, 669, 13, 78, 0, 7.7);
     for (let i = 0; i < 6; i++) k.box(14.5, 15, 3.4, '#7b7682', cx, -8, 640 + i * 11.6);
     for (let i = 0; i < 5; i++) for (const f of [-1, 1]) house(k, cx + f * 7.4, 647 + i * 11, Math.PI / 2, 8.5, 6, 8 + rnd() * 6, dark[(i + (f > 0)) % 3], roof[(i * 2 + (f > 0)) % 3], 6.6);
     // the leaning bell tower
-    { const x = cx - 34, z = 622, y = T.height(x, z) - 2, o = { rz: .13 }; k.box(10, 46, 10, '#6e5f69', x, y, z, o).box(12, 2, 12, '#4a3f4b', x - 3.8, y + 32, z, o).add(new THREE.ConeGeometry(8.5, 18, 4).rotateY(Math.PI / 4).translate(0, 55, 0), '#2e6b6c', x, y, z, o); for (const [a, b, r] of [[0, 5.1, 0], [5.1, 0, 1.57], [0, -5.1, 0], [-5.1, 0, 1.57]]) k.add(new THREE.CylinderGeometry(3, 3, .3, 14).rotateX(Math.PI / 2).rotateY(r).translate(a, 39, b), '#ffd58a', x, y, z, { rz: .13, glow: 1 }); T.solidBox(x, z, 10.5, 10.5, 0, y + 46); }
+    { const x = cx - 34, z = 622, y = T.height(x, z) - 2, o = { rz: .13 }; k.box(10, 46, 10, '#6e5f69', x, y, z, o).box(12, 2, 12, '#4a3f4b', x - 3.8, y + 32, z, o).add(new THREE.ConeGeometry(8.5, 18, 4).rotateY(Math.PI / 4).translate(0, 55, 0), '#2e6b6c', x, y, z, { ...o, s: 'roof' }); for (const [a, b, r] of [[0, 5.1, 0], [5.1, 0, 1.57], [0, -5.1, 0], [-5.1, 0, 1.57]]) k.add(new THREE.CylinderGeometry(3, 3, .3, 14).rotateX(Math.PI / 2).rotateY(r).translate(a, 39, b), '#ffd58a', x, y, z, { rz: .13, glow: 1, plain: 1 });
+      const C = T.wallArt.clock.src, side = (h, y0, uv) => k.sides(C, 10, h, 10, y0, uv, 1, x, y, z, o); side(4.2, 2, i => [0, 0, 1, .235]); for (let i = 0; i < 3; i++) side(8.63, 6.2 + i * 8.63, f => (i + f) % 2 ? [1, .235, 0, .72] : [0, .235, 1, .72]); side(11.7, 34.2, () => [.322, .735, .678, .965]);
+      T.solidBox(x, z, 10.5, 10.5, 0, y + 46); }
     for (let i = 0; i < 26; i++) { const a = (i % 9 - 4) * 15 + rnd() * 3, b = Math.floor(i / 9) * 17; const x = cx + a, z = 624 - b; if (Math.abs(a) < 9 || Math.hypot(a + 34, 622 - z) < 12) continue; house(k, x, z, (rnd() - .5) * .3, 7, 8, 8 + rnd() * 7, dark[i % 3], roof[(i * 5) % 3]); }
     for (let i = 0; i < 7; i++) { const a = -62 + i * 21; const z = 700 + rnd() * 4 - (Math.abs(a) < 30 ? 6 : 0) + (i % 2) * 26; if (Math.abs(a) > 10 && T.RD[T.cellAt(cx + a, z)] > 9) house(k, cx + a, z, (rnd() - .5) * .3, 7, 7, 7 + rnd() * 4, dark[i % 3], roof[i % 3]); }
     boat(k, cx + 34, 664, 1.4); boat(k, cx - 45, 660, 1.8, '#8c4a56');
   },
   salisbury(k) {
     const st = '#d9d2c3', sh = '#c5bdb0', gr = '#4f9a86', cx = 90, cz = 750, y = T.height(cx, cz) - 1;
-    k.box(13, 19, 54, st, cx, y, cz).gable(15, 9, 55, gr, cx, y + 19, cz).box(40, 17, 11, st, cx, y, cz - 4).gable(12, 7.5, 41, gr, cx, y + 17, cz - 4, { ry: Math.PI / 2 });
+    k.as('stone').box(13, 19, 54, st, cx, y, cz).gable(15, 9, 55, gr, cx, y + 19, cz).box(40, 17, 11, st, cx, y, cz - 4).gable(12, 7.5, 41, gr, cx, y + 17, cz - 4, { ry: Math.PI / 2 });
     k.box(13.5, 36, 13.5, sh, cx, y, cz - 4).add(new THREE.ConeGeometry(8.4, 62, 8).translate(0, 31, 0), st, cx, y + 36, cz - 4).cyl(.2, .2, 6, 5, '#caa94f', cx, y + 97, cz - 4);
-    for (const a of [-6, 6]) for (const b of [-6, 6]) k.cyl(0, 1.5, 11, 5, gr, cx + a, y + 36, cz - 4 + b);
+    for (const a of [-6, 6]) for (const b of [-6, 6]) k.cyl(0, 1.5, 11, 5, gr, cx + a, y + 36, cz - 4 + b, { s: 'roof' });
     for (let i = -3; i < 4; i++) for (const f of [-1, 1]) { k.box(1.2, 14, 2.4, sh, cx + f * 7.4, y, cz + i * 7.4 + 2); k.add(new THREE.BoxGeometry(.2, 7, 2), '#9ee0d0', cx + f * 6.6, y + 12, cz + i * 7.4 + 5.6, { glow: 1 }); }
-    k.add(new THREE.CylinderGeometry(3.6, 3.6, .3, 18).rotateX(Math.PI / 2), '#9ee0d0', cx, y + 14, cz + 27.1, { glow: 1 }).box(3.6, 6, .4, '#3b3038', cx, y + 1, cz + 27.1);
+    k.add(new THREE.CylinderGeometry(3.6, 3.6, .3, 18).rotateX(Math.PI / 2), '#9ee0d0', cx, y + 14, cz + 27.1, { glow: 1 }).box(3.6, 6, .4, '#5b4a48', cx, y + 1, cz + 27.1, { s: 'wood' });
     T.solidBox(cx, cz, 14, 55, 0, y + 25); T.solidBox(cx, cz - 4, 41, 12, 0, y + 25);
     for (let i = 0; i < 14; i++) { const a = -.5 + i / 13 * 4.1, r = 47 + rnd() * 6, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r * .86; if (T.RD[T.cellAt(x, z)] > 7) house(k, x, z, -a + Math.PI / 2, 7, 8, 6 + rnd() * 3, '#e2d3b8', ['#4f9a86', '#a4594a', '#6a5b7a'][i % 3]); }
     // the stone circle, out on the plain
@@ -118,20 +143,21 @@ const build = {
   },
   eryri(k, p) {
     for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283 + .3; if (i !== 2) slab(k, p.x + Math.cos(a) * 9.5, p.z + Math.sin(a) * 9.5, 2.4, 5 + rnd() * 5, 1.3, -a, '#8b93a3', (rnd() - .5) * .2); }
-    for (let i = 0; i < 7; i++) k.blob(2.4 - i * .32, '#7d8494', p.x - 5, p.y + .5 + i * 1.15, p.z - 3, { sy: .5, ry: i }); T.solidRound(p.x - 5, p.z - 3, 2, p.y + 6);
+    for (let i = 0; i < 7; i++) k.blob(2.4 - i * .32, '#7d8494', p.x - 5, p.y + .5 + i * 1.15, p.z - 3, { sy: .5, ry: i, s: 'rock' }); T.solidRound(p.x - 5, p.z - 3, 2, p.y + 6);
     const f = ['#c4553f', '#e7c65c', '#4f9a86', '#eef0ec']; for (let i = 0; i < 10; i++) { const t = i / 9, x = p.x - 5 + t * 14, z = p.z - 3 - t * 5; k.box(.9, .9, .05, f[i % 4], x, p.y + 8 - Math.sin(t * 3.14) * 2, z, { ry: .3 }); }
   },
   sherwood(k, p) {
     const bark = '#5d4a41', leaf = ['#4f7a45', '#6b8f43', '#8a9a3e', '#b0803a'];
-    const oak = (x, z, s) => { const y = T.height(x, z) - 1.5; k.cyl(1.7 * s, 3.2 * s, 21 * s, 9, bark, x, y, z, { rz: (rnd() - .5) * .1 }); for (let i = 0; i < 6; i++) { const a = i * 1.05 + rnd(); k.cyl(.25 * s, 1.1 * s, 7 * s, 5, bark, x + Math.cos(a) * 3.4 * s, y - .5, z + Math.sin(a) * 3.4 * s, { ry: -a, rz: .5 }); k.cyl(.3 * s, .8 * s, 10 * s, 5, bark, x + Math.cos(a) * 1.2 * s, y + 16 * s, z + Math.sin(a) * 1.2 * s, { ry: -a, rz: -.95 }); k.blob((5.2 + rnd() * 2) * s, leaf[Math.floor(rnd() * 3.4)], x + Math.cos(a) * 7.2 * s, y + (22 + rnd() * 5) * s, z + Math.sin(a) * 7.2 * s, { sy: .7, ry: rnd() * 6 }); }
-      k.blob(7.5 * s, leaf[1], x, y + 29 * s, z, { sy: .75 }); for (let i = 0; i < 5; i++) { const a = rnd() * 6.28, h = 2 + rnd() * 9; k.cyl(.1, .9, .4, 7, '#7fe0d0', x + Math.cos(a) * (3.1 - h * .1) * s, y + 1.5 + h, z + Math.sin(a) * (3.1 - h * .1) * s, { glow: 1 }); } T.solidRound(x, z, 3 * s, y + 22 * s); };
+    const K = new Kit(), K2 = new Kit(); T.oaks = []; const oak = (x, z, s, k = K, q = K) => { const y = T.height(x, z) - 1.5; if (k === K) T.oaks.push({ x, y: y + .8, z, s }); k.cyl(1.7 * s, 3.2 * s, 21 * s, 9, bark, x, y, z, { rz: (rnd() - .5) * .1 }); for (let i = 0; i < 6; i++) { const a = i * 1.05 + rnd(); k.cyl(.25 * s, 1.1 * s, 7 * s, 5, bark, x + Math.cos(a) * 3.4 * s, y - .5, z + Math.sin(a) * 3.4 * s, { ry: -a, rz: .5 }); k.cyl(.3 * s, .8 * s, 10 * s, 5, bark, x + Math.cos(a) * 1.2 * s, y + 16 * s, z + Math.sin(a) * 1.2 * s, { ry: -a, rz: -.95 }); { const R = (5.2 + rnd() * 2) * s, col = leaf[Math.floor(rnd() * 3.4)], X = x + Math.cos(a) * 7.2 * s, Y = y + (22 + rnd() * 5) * s, Z = z + Math.sin(a) * 7.2 * s; q.blob(R, col, X, Y, Z, { sy: .7, ry: rnd() * 6 }); if (q === K2) T.oaks.push({ x: X, y: Y - 7, z: Z, s, crown: 1 }); } }
+      q.blob(7.5 * s, leaf[1], x, y + 29 * s, z, { sy: .75 }); if (q === K2) T.oaks.push({ x, y: y + 27 * s - 5, z, s, crown: 1 }); for (let i = 0; i < 5; i++) { const a = rnd() * 6.28, h = 2 + rnd() * 9; k.cyl(.1, .9, .4, 7, '#7fe0d0', x + Math.cos(a) * (3.1 - h * .1) * s, y + 1.5 + h, z + Math.sin(a) * (3.1 - h * .1) * s, { glow: 1 }); } T.solidRound(x, z, 3 * s, y + 22 * s); };
     const spots = []; for (let i = 0; i < 200 && spots.length < 24; i++) { const a = rnd() * 6.28, r = 18 + rnd() * 58, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r; if (T.RD[T.cellAt(x, z)] < 9 || spots.some(q => Math.hypot(q[0] - x, q[1] - z) < 13)) continue; spots.push([x, z]); oak(x, z, .75 + rnd() * .45); }
     // the household oak, with a door
-    { const x = p.x + 4, z = p.z - 20, y = T.height(x, z) - 1; oak(x, z, 1.9); k.box(2.6, 4.2, 1, '#8c4a3c', x, y + .8, z + 6, {}).cyl(1.3, 1.3, 1, 12, '#8c4a3c', x, y + 5, z + 5.5, { rx: Math.PI / 2 }); for (const [u, h] of [[-2.6, 7], [2.4, 9], [0, 13], [-1.6, 18]]) k.add(new THREE.CylinderGeometry(.8, .8, .4, 8).rotateX(Math.PI / 2), '#ffd58a', x + u, y + h, z + 5.7 - h * .13, { glow: 1 }); }
+    { const x = p.x + 4, z = p.z - 20, y = T.height(x, z) - 1; k.as('rock'); oak(x, z, 1.9, k, K2); k.as('wood').box(2.6, 4.2, 1, '#8c4a3c', x, y + .8, z + 6, {}).cyl(1.3, 1.3, 1, 12, '#8c4a3c', x, y + 5, z + 5.5, { rx: Math.PI / 2 }).as(); for (const [u, h] of [[-2.6, 7], [2.4, 9], [0, 13], [-1.6, 18]]) k.add(new THREE.CylinderGeometry(.8, .8, .4, 8).rotateX(Math.PI / 2), '#ffd58a', x + u, y + h, z + 5.7 - h * .13, { glow: 1 }); }
+    K.town = K2.town = null; T.oakMeshes = [...K.bake(T.scene), ...K2.bake(T.scene)];
   },
   york(k) {
     const cx = 195, cz = 138, w = '#cdb7a4', y = T.height(cx, cz) - 1, n = 22, r = 52, pt = i => { const a = (i + .5) / n * 6.2832; return [cx + Math.sin(a) * r, cz + Math.cos(a) * r]; };
-    for (let i = 0; i < n; i++) { if (i === n - 1 || i === n / 2 - 1) { const s = i === n - 1 ? 1 : -1; for (const f of [-1, 1]) tower(k, cx + f * 7.6, cz + s * r, 3.4, 15, w, '#c9a13f'); k.box(12, 5, 4, w, cx, y + 9, cz + s * r).gable(5, 4, 13, '#c9a13f', cx, y + 14, cz + s * r, { ry: Math.PI / 2 }); continue; } wall(k, ...pt(i), ...pt(i + 1), 7.5, 2.4, w); if (i % 4 === 1) tower(k, ...pt(i), 2.8, 11, w, '#a85a56'); }
+    k.as('stone'); for (let i = 0; i < n; i++) { if (i === n - 1 || i === n / 2 - 1) { const s = i === n - 1 ? 1 : -1; for (const f of [-1, 1]) tower(k, cx + f * 7.6, cz + s * r, 3.4, 15, w, '#c9a13f'); k.box(12, 5, 4, w, cx, y + 9, cz + s * r).gable(5, 4, 13, '#c9a13f', cx, y + 14, cz + s * r, { ry: Math.PI / 2 }); continue; } wall(k, ...pt(i), ...pt(i + 1), 7.5, 2.4, w); if (i % 4 === 1) tower(k, ...pt(i), 2.8, 11, w, '#a85a56'); }
     k.box(12, 17, 34, '#e6d9c8', cx, y, cz - 16).gable(14, 8, 35, '#6d6f8a', cx, y + 17, cz - 16).box(32, 15, 10, '#e6d9c8', cx, y, cz - 20).gable(11, 6.5, 33, '#6d6f8a', cx, y + 15, cz - 20, { ry: 1.5708 }).box(11, 31, 11, '#dccdba', cx, y, cz - 20);
     for (const f of [-1, 1]) { k.box(7.5, 34, 7.5, '#e6d9c8', cx + f * 7, y, cz + 2); for (const a of [-3, 3]) for (const b of [-3, 3]) k.cyl(0, .9, 5, 4, '#dccdba', cx + f * 7 + a, y + 34, cz + 2 + b); k.box(2.2, 9, .3, '#e59a8c', cx + f * 7, y + 18, cz + 5.8, { glow: 1 }); }
     k.add(new THREE.CylinderGeometry(2.6, 2.6, .3, 16).rotateX(1.5708), '#e59a8c', cx, y + 14, cz + 1.3, { glow: 1 }); T.solidBox(cx, cz - 15, 21.5, 42, 0, y + 30); T.solidBox(cx, cz - 20, 32, 10, 0, y + 25);
@@ -139,7 +165,7 @@ const build = {
   },
   edinburgh(k) {
     const cx = -165, cz = -235, st = '#7d7791', dk = '#69647e', sl = '#3f5a7d', n = 11, pt = i => { const a = (i + .5) / n * 6.2832; return [cx + Math.cos(a) * 22, cz + Math.sin(a) * 21]; };
-    for (let i = 0; i < n - 1; i++) { wall(k, ...pt(i), ...pt(i + 1), 7, 2, st); if (i % 2) tower(k, ...pt(i), 3.2, 13, dk, sl); }
+    k.as('stone'); for (let i = 0; i < n - 1; i++) { wall(k, ...pt(i), ...pt(i + 1), 7, 2, st); if (i % 2) tower(k, ...pt(i), 3.2, 13, dk, sl); }
     for (const f of [0, n - 1]) tower(k, ...pt(f), 3.4, 16, dk, sl);
     { const x = cx - 8, z = cz - 5, y = T.height(x, z) - 1; k.box(13, 25, 15, st, x, y, z, { ry: .1 }).gable(15, 9, 17, sl, x, y + 25, z, { ry: .1 }); T.solidBox(x, z, 13, 15, .1, y + 26); for (const [a, b] of [[-7, -8], [7, -8], [7, 8], [-7, 8]]) { k.cyl(1.7, 1.5, 12, 8, dk, x + a, y + 17, z + b).cyl(0, 2.5, 6, 8, sl, x + a, y + 29, z + b); } for (let i = 0; i < 3; i++) for (const q of [-4, 0, 4]) k.box(.2, 2, 1.1, '#ffb7a0', x + 6.65, y + 7 + i * 6, z + q, { glow: 1 }); }
     house(k, cx + 2, cz + 13, 0, 9, 6, 8, st, sl);
@@ -148,14 +174,15 @@ const build = {
   },
   orkney(k, p) {
     for (let i = 0; i < 14; i++) { const a = i / 14 * 6.283 + .1; if (i === 9) continue; slab(k, p.x + Math.cos(a) * 20, p.z + Math.sin(a) * 20, 3, 9 + rnd() * 5, .9, -a + .3, '#6f7886', (rnd() - .5) * .14); }
-    const x = p.x - 32, z = p.z + 8, y = T.height(x, z); k.add(new THREE.SphereGeometry(11, 14, 6, 0, 6.2832, 0, 1.4), '#6f8a5c', x, y - 1.5, z, { sy: .62 }).box(.6, 3.4, 3.6, '#6f7886', x + 10.6, y - .5, z).box(.4, 2.5, 1.7, '#ffd58a', x + 10.9, y - .5, z, { glow: 1 }); T.solidRound(x, z, 10.6, y + 5);
+    const x = p.x - 32, z = p.z + 8, y = T.height(x, z); k.add(new THREE.SphereGeometry(11, 14, 6, 0, 6.2832, 0, 1.4), '#434d36', x, y - 1.5, z, { sy: .62 }).box(.6, 3.4, 3.6, '#6f7886', x + 10.6, y - .5, z, { s: 'rock' }).box(.4, 2.5, 1.7, '#ffd58a', x + 10.9, y - .5, z, { glow: 1 }); T.solidRound(x, z, 10.6, y + 5);
     for (const [a, b] of [[24, 22], [32, 10], [18, 32]]) { const hx = p.x + a, hz = p.z + b; if (T.height(hx, hz) > 1.5) house(k, hx, hz, rnd() * 3, 6, 8, 3.6, '#8b8f94', '#7a8a4c'); }
     // giant's stepping stones from the mainland
-    for (let i = 0; i < 24; i++) { const t = i / 23, x = -92 - t * 9 + Math.sin(i * 1.7) * 1, z = -852 - t * 96, y = Math.max(2.4, T.height(x, z) + .1) + Math.sin(i * 2.3) * .12; k.cyl(3.3, 3.8, 11, 6, i % 2 ? '#6f7886' : '#7e8794', x, y - 11, z, { ry: i }); deck(x, z, 6, 6, 0, y); }
+    for (let i = 0; i < 24; i++) { const t = i / 23, x = -92 - t * 9 + Math.sin(i * 1.7) * 1, z = -852 - t * 96, y = Math.max(2.4, T.height(x, z) + .1) + Math.sin(i * 2.3) * .12; k.cyl(3.3, 3.8, 11, 6, i % 2 ? '#6f7886' : '#7e8794', x, y - 11, z, { ry: i, s: 'rock' }); deck(x, z, 6, 6, 0, y); }
   }
 };
 
 T.buildPlaces = scene => {
+  T.scene = scene;
   T.matStone = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   T.matGlow = new THREE.MeshBasicMaterial({ vertexColors: true });
   for (const p of T.places) { p.y = T.height(p.x, p.z); const k = new Kit(p.id); build[p.id](k, p); k.bake(scene); }
@@ -166,15 +193,15 @@ T.buildPlaces = scene => {
   // the chalk hare
   const hx = 150, hz = 702, fig = [[[-22,4],[-12,-3],[0,-6],[10,-4],[16,2],[13,8]],[[16,2],[21,-1],[25,2],[22,6],[16,6]],[[20,-1],[14,-10],[6,-14]],[[22,-1],[19,-11],[13,-17]],[[13,8],[20,13],[27,12]],[[-22,4],[-16,10],[-24,15],[-31,13]],[[-10,8],[2,9],[13,8]],[[-22,4],[-27,1]]];
   for (const f of fig) T.ribbon(scene, T.curve(f.map(([a, b]) => [hx + a * .8, hz + b * .8]), 1.5), 1.7, '#f7f4ea');
-  for (const r of T.roadPaths) T.ribbon(scene, r, 3.6, '#8f7f6b');
+  for (const r of T.roadPaths) T.ribbon(scene, r, 4.3, '#8f7f6b', true);
 
   // wake-lamps
   const beamMat = T.beamMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { k: { value: 1 } }, vertexShader: 'varying vec2 u;varying vec3 n;varying vec3 v;void main(){u=uv;n=normalMatrix*normal;vec4 p=modelViewMatrix*vec4(position,1.);v=-p.xyz;gl_Position=projectionMatrix*p;}', fragmentShader: 'varying vec2 u;varying vec3 n;varying vec3 v;uniform float k;void main(){float e=abs(dot(normalize(n),normalize(v)));gl_FragColor=vec4(vec3(1.,.96,.68)*pow(1.-u.y,1.6)*e*e*k,1.);}' });
   for (const p of T.places) {
-    const g = new THREE.Group(), k = new Kit(); g.position.set(p.x, p.y, p.z);
-    k.cyl(1.5, 1.9, .7, 7, '#8d8a96', 0, -.2, 0).cyl(1, 1.3, .6, 7, '#a3a0aa', 0, .5, 0);
+    const g = new THREE.Group(), k = new Kit(), base = new Kit(); g.position.set(p.x, p.y, p.z);
+    base.as('rock').cyl(1.5, 1.9, .7, 7, '#8d8a96', 0, -.2, 0).cyl(1, 1.3, .6, 7, '#a3a0aa', 0, .5, 0); base.bake(g);
     for (let i = 0; i < 12; i++) { const a = i / 11, y = 1 + a * 3.6, x = a < .6 ? -Math.sin(a * 5.2) * .18 : (a - .6) * 2.4; k.cyl(.09, .11, .42, 6, '#2e4a43', x, y - (a > .85 ? (a - .85) * 3 : 0), 0, { rz: a > .6 ? -.9 - (a - .6) * 2 : Math.cos(a * 5.2) * .25 }); }
-    k.cyl(.05, .3, .3, 6, '#2e4a43', 1.05, 3.65, 0); k.bake(g);
+    k.cyl(.05, .3, .3, 6, '#2e4a43', 1.05, 3.65, 0); p.curl = k.bake(g);
     p.bulb = new THREE.Mesh(new THREE.IcosahedronGeometry(.36, 1), new THREE.MeshBasicMaterial({ color: '#4d5a63' })); p.bulb.scale.y = 1.3; p.bulb.position.set(1.05, 3.3, 0); g.add(p.bulb);
     p.beam = new THREE.Mesh(new THREE.CylinderGeometry(3.2, .5, 260, 14, 1, true).translate(0, 130, 0), beamMat); p.beam.position.set(1.05, 3.4, 0); p.beam.visible = false; p.beam.frustumCulled = false; g.add(p.beam);
     scene.add(g); T.solidRound(p.x, p.z, 1.4, p.y + 4);

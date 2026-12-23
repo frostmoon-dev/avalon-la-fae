@@ -144,8 +144,9 @@ T.buildGrid = () => {
 };
 
 // Colour of the ground, chosen from height, steepness, latitude and patches of noise
+const MX = T.MX = new Float32Array(NX * NZ * 4), COB = { dover: 20, london: 78, york: 46, salisbury: 24, edinburgh: 66, orkney: 9 };
 const paint = () => {
-  const col = h => new THREE.Color(h), K = { sand: col('#b3a68d'), bed: col('#5d7a72'), meadow: col('#66754a'), gold: col('#8a8258'), wood: col('#3d5140'), heather: col('#67465f'), bracken: col('#74452f'), pine: col('#354a44'), rock: col('#5f5b68'), dark: col('#454252'), snow: col('#e6eaf0'), chalk: col('#e8e4d9'), road: col('#8f7f6b') };
+  const col = h => new THREE.Color(h), K = { sand: col('#b3a68d'), bed: col('#5d7a72'), meadow: col('#66754a'), gold: col('#8a8258'), wood: col('#3d5140'), heather: col('#67465f'), bracken: col('#74452f'), pine: col('#354a44'), rock: col('#5f5b68'), dark: col('#454252'), snow: col('#e6eaf0'), chalk: col('#e8e4d9'), cobble: col('#756d68'), road: col('#8f7f6b') };
   const c = new THREE.Color();
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
     const k = j * NX + i, x = X0 + i * CELL, z = Z0 + j * CELL, h = H[k];
@@ -159,6 +160,9 @@ const paint = () => {
     if (x > 380 && z > 640 || (x > 100 && z > 800)) c.lerp(K.chalk, ss(.5, .85, s));
     c.lerp(K.sand, ss(2.6, 1.3, h)); c.lerp(K.bed, ss(-.4, -3, h));
     c.lerp(K.road, ss(6, 2.5, RD[k]) * .8);
+    // how much of each picture lies here: snow, shore, bare rock, cobbles
+    let cob = 0; for (const p of T.places) if (COB[p.id]) cob = Math.max(cob, ss(COB[p.id], COB[p.id] * .72, Math.hypot(x - (p.id === 'edinburgh' ? -112 : p.fx ?? p.x), (z - (p.fz ?? p.z)) * (p.id === 'edinburgh' ? 3 : 1)) + (m - .5) * 14)); cob *= ss(2.6, 4, h) * ss(.7, .4, s);
+    c.lerp(K.cobble, cob); MX[k * 4] = ss(60, 76, h + m * 14 - s * 8 + north * 8) * ss(1.3, .8, s); MX[k * 4 + 1] = ss(3.4, 1.7, h); MX[k * 4 + 2] = ss(.55, .9, s) * ss(1.2, 3, h); MX[k * 4 + 3] = cob;
     c.multiplyScalar(.9 + m * .2); C[k * 3] = c.r; C[k * 3 + 1] = c.g; C[k * 3 + 2] = c.b;
   }
 };
@@ -166,38 +170,50 @@ const paint = () => {
 // load a picture; if it never arrives the plain colours simply stay
 T.picture = (src, then, set = {}) => new THREE.TextureLoader().load(src, t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; Object.assign(t, { anisotropy: 8, colorSpace: THREE.SRGBColorSpace }, set); then(t); });
 // painted ground: the island's own colours, broken up by a picture of earth, leaves and moss. full: how much of the picture's own hue to keep
-const GND = { gnd: { value: null }, gOn: { value: 0 } };
-const painted = (mat, full) => {
-  mat.onBeforeCompile = q => { Object.assign(q.uniforms, GND); q.vertexShader = 'varying vec3 wp;\n' + q.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nwp=position;');
-    q.fragmentShader = 'varying vec3 wp;uniform sampler2D gnd;uniform float gOn;\n' + q.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-    { vec2 p=wp.xz/9.; vec3 mean=vec3(.145,.134,.081), a=texture2D(gnd,p).rgb/mean, b=texture2D(gnd,mat2(.8,.6,-.6,.8)*p*.31+.37).rgb/mean, far=mix(vec3(1.),b,.45);
-      vec3 d=mix(mix(a,a*b,.4),far,smoothstep(22.,120.,distance(wp,cameraPosition))), c=diffuseColor.rgb; float l=dot(d,vec3(.34,.45,.21)); float hue=smoothstep(.03,.09,max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b)))*${full.toFixed(2)}, pale=smoothstep(.3,.6,c.b);
-      d=mix(vec3(mix(1.,l,.7)),d,hue); d=mix(d,vec3(mix(1.,l,.3)),pale); diffuseColor.rgb*=mix(vec3(1.),clamp(d,.25,2.6),gOn); }`); };
-  mat.customProgramCacheKey = () => 'ground' + full; return mat;
+const G = n => ({ value: n }), GND = { gnd: G(null), snw: G(null), sho: G(null), rok: G(null), cob: G(null), gOn: G(0), xOn: G(new THREE.Vector4()) };
+const painted = (mat, full, land) => {
+  mat.onBeforeCompile = q => { Object.assign(q.uniforms, GND); q.vertexShader = 'varying vec3 wp;' + (land ? 'attribute vec4 mx;varying vec4 vm;\n' : '\n') + q.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nwp=position;' + (land ? 'vm=mx;' : ''));
+    q.fragmentShader = 'varying vec3 wp;uniform sampler2D gnd,snw,sho,rok,cob;uniform float gOn;uniform vec4 xOn;' + (land ? 'varying vec4 vm;\n' : '\n') + q.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    { vec2 p=wp.xz/9.; float away=distance(wp,cameraPosition); vec3 mean=vec3(.145,.134,.081), a=texture2D(gnd,p).rgb/mean, b=texture2D(gnd,mat2(.8,.6,-.6,.8)*p*.31+.37).rgb/mean, far=mix(vec3(1.),b,.45);
+      vec3 d=mix(mix(a,a*b,.4),far,smoothstep(22.,120.,away)), c=diffuseColor.rgb; float l=dot(d,vec3(.34,.45,.21)); float hue=smoothstep(.03,.09,max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b)))*${full.toFixed(2)}, pale=smoothstep(.3,.6,c.b);
+      d=mix(vec3(mix(1.,l,.7)),d,hue); d=mix(d,vec3(mix(1.,l,.3)),pale); d=mix(vec3(1.),clamp(d,.25,2.6),gOn);${land ? `
+      vec4 m=clamp(vm,0.,1.)*xOn; vec2 gx=dFdx(wp.xz),gy=dFdy(wp.xz); vec3 dx=dFdx(wp),dy=dFdy(wp),n=abs(normalize(cross(dx,dy))); float soft=l*.5-.25; m.z*=smoothstep(.93,.8,n.y);
+      if(m.y>.01){ vec3 t=textureGrad(sho,wp.xz/8.,gx/8.,gy/8.).rgb/vec3(.343,.311,.244); d=mix(d,mix(t,vec3(1.),smoothstep(60.,260.,away)*.6),smoothstep(.25,.75,m.y+soft)); }
+      if(m.x>.01){ vec3 t=textureGrad(snw,wp.xz/10.,gx/10.,gy/10.).rgb/vec3(.471,.532,.549), t2=textureGrad(snw,wp.zx/47.,gx.yx/47.,gy.yx/47.).rgb/vec3(.471,.532,.549); d=mix(d,mix(t,t2,smoothstep(30.,140.,away))*vec3(.62,.66,.72),smoothstep(.2,.8,m.x)); }
+      if(m.w>.01){ vec3 t=textureGrad(cob,wp.xz/4.4,gx/4.4,gy/4.4).rgb/vec3(.1,.083,.061); d=mix(d,clamp(mix(t,vec3(1.),smoothstep(40.,160.,away)*.7),.15,2.2),smoothstep(.3,.7,m.w+soft)); }
+      if(m.z>.01){ float k=smoothstep(.35,.65,n.x/(n.x+n.z+1e-4)); vec3 mr=vec3(.299,.29,.245), t=mix(textureGrad(rok,wp.xy/13.,dx.xy/13.,dy.xy/13.).rgb,textureGrad(rok,wp.zy/13.,dx.zy/13.,dy.zy/13.).rgb,k)/mr, t2=mix(textureGrad(rok,wp.xy/52.+.3,dx.xy/52.,dy.xy/52.).rgb,textureGrad(rok,wp.zy/52.+.3,dx.zy/52.,dy.zy/52.).rgb,k)/mr; d=mix(d,clamp(mix(t,t2,smoothstep(70.,260.,away)),.15,2.),smoothstep(.15,.6,m.z)); }` : ''}
+      diffuseColor.rgb*=d; }`); };
+  mat.customProgramCacheKey = () => 'ground' + full + !!land; return mat;
 };
 
 T.buildMesh = scene => {
-  T.picture('art/ground.jpg', t => { GND.gnd.value = t; GND.gOn.value = 1; T.groundReady = true; });
-  const mat = painted(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), .8), S = 38;
+  T.picture('art/ground.jpg', t => { GND.gnd.value = t; GND.gOn.value = 1; T.groundReady = true; }); let got = 0; [['snw', 'snow', 'x'], ['sho', 'shore', 'y'], ['rok', 'rock', 'z'], ['cob', 'road', 'w']].forEach(([u, f, c]) => T.picture(`art/${f}.webp`, t => { GND[u].value = t; GND.xOn.value[c] = 1; T.landReady = ++got === 4; }));
+  const mat = painted(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), .8, true), S = 38;
   for (let cj = 0; cj < NZ - 1; cj += S) for (let ci = 0; ci < NX - 1; ci += S) {
-    const w = Math.min(S, NX - 1 - ci), d = Math.min(S, NZ - 1 - cj), pos = [], col = [], idx = []; let top = -99;
-    for (let j = 0; j <= d; j++) for (let i = 0; i <= w; i++) { const k = (cj + j) * NX + ci + i; pos.push(X0 + (ci + i) * CELL, H[k], Z0 + (cj + j) * CELL); col.push(C[k * 3], C[k * 3 + 1], C[k * 3 + 2]); top = Math.max(top, H[k]); }
+    const w = Math.min(S, NX - 1 - ci), d = Math.min(S, NZ - 1 - cj), pos = [], col = [], mix = [], idx = []; let top = -99;
+    for (let j = 0; j <= d; j++) for (let i = 0; i <= w; i++) { const k = (cj + j) * NX + ci + i; pos.push(X0 + (ci + i) * CELL, H[k], Z0 + (cj + j) * CELL); col.push(C[k * 3], C[k * 3 + 1], C[k * 3 + 2]); mix.push(MX[k * 4], MX[k * 4 + 1], MX[k * 4 + 2], MX[k * 4 + 3]); top = Math.max(top, H[k]); }
     if (top < -11) continue;
     for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) { const a = j * (w + 1) + i, b = a + 1, c = a + w + 1; idx.push(a, c, b, b, c, c + 1); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('mx', new THREE.Float32BufferAttribute(mix, 4)); g.setIndex(idx); g.computeVertexNormals();
     const m = new THREE.Mesh(g, mat); m.receiveShadow = true; scene.add(m);
   }
 };
 
 // A strip of colour laid over the ground: roads and chalk figures
-T.ribbon = (scene, path, width, color) => {
-  const pos = [], idx = [], N = 4;
+const cobbled = mat => { // stones laid along the road, crumbling at the edges. Before the picture loads it is a plain strip
+  mat.onBeforeCompile = q => { Object.assign(q.uniforms, GND); q.vertexShader = 'varying vec2 su;\n' + q.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nsu=uv;'); q.fragmentShader = 'varying vec2 su;uniform sampler2D cob;uniform vec4 xOn;\n' + q.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    if(xOn.w>.5){ vec3 t=texture2D(cob,vec2(su.y/4.4,su.x*.95)).rgb/vec3(.1,.083,.061); float l=dot(t,vec3(.34,.45,.21)), e=min(su.x,1.-su.x); diffuseColor.rgb*=clamp(t,.15,2.2)*.72; diffuseColor.a*=smoothstep(.03,.15,e+(l-1.)*.07); }`); };
+  mat.customProgramCacheKey = () => 'cobbles'; mat.transparent = true; mat.depthWrite = false; return mat;
+};
+T.ribbon = (scene, path, width, color, road) => {
+  const pos = [], idx = [], uv = [], N = 4; let run = 0;
   path.forEach((p, i) => {
+    if (i) run += Math.hypot(p[0] - path[i - 1][0], p[1] - path[i - 1][1]);
     const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l;
-    for (let q = 0; q <= N; q++) { const o = (q / N - .5) * width * (.8 + .4 * noise(p[0] / 6, p[1] / 6)), x = p[0] + nx * o, z = p[1] + nz * o; pos.push(x, height(x, z) + .09, z); }
+    for (let q = 0; q <= N; q++) { const o = (q / N - .5) * width * (.8 + .4 * noise(p[0] / 6, p[1] / 6)), x = p[0] + nx * o, z = p[1] + nz * o; pos.push(x, height(x, z) + .09, z); uv.push(q / N, run); }
     if (i) for (let q = 0; q < N; q++) { const e = i * (N + 1) + q, f = e - N - 1; idx.push(f, f + 1, e, f + 1, e + 1, e); }
   });
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, painted(new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), .35)); m.receiveShadow = true; scene.add(m);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, (road ? cobbled : painted)(new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), .35)); m.receiveShadow = true; scene.add(m);
 };
 }
