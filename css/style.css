@@ -43,3 +43,5 @@ body.touch #stick{display:block;position:absolute;left:26px;bottom:86px;width:11
 body.touch #pads{display:grid;gap:12px;position:absolute;right:20px;bottom:30px}body.touch #pads button{width:78px;height:78px;border-radius:50%;background:#13212a99;border:2px solid #ffffff88;font-weight:700;touch-action:none;user-select:none}
 body.touch #keys{display:none}body.touch #touchKeys{display:block;font-size:17px}body.touch #prompt{bottom:226px}body.touch #toast{bottom:286px}body.touch #prompt kbd{display:none}
 @media(prefers-reduced-motion:reduce){*{transition-duration:.01s!important}}
+/* dark edges, like an old photograph; sits under the buttons and text */
+#shade{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 46%,transparent 52%,#0a0a1452 84%,#07070f8c 100%)}

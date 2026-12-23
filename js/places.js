@@ -23,9 +23,9 @@ T.blocked = (x, y, z) => { for (const o of near(x, z)) { if (o.deck !== undefine
 // ---- building kit: collects coloured shapes, then bakes them into one mesh
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1);
 class Kit {
-  constructor() { this.a = { p: [], n: [], c: [] }; this.b = { p: [], n: [], c: [] }; }
+  constructor(town) { for (const q of 'abde') this[q] = { p: [], n: [], c: [] }; this.w = { p: [], n: [], c: [], u: [] }; this.skin = T.wallArt[town]; this.town = town; }
   add(g, color, x, y, z, o = {}) {
-    const t = o.glow ? this.b : this.a; g = g.index ? g.toNonIndexed() : g;
+    const t = o.plain ? (o.glow ? this.e : this.d) : o.glow ? this.b : this.a; g = g.index ? g.toNonIndexed() : g;
     M.compose(V.set(x, y, z), Q.setFromEuler(E.set(o.rx || 0, o.ry || 0, o.rz || 0, 'YXZ')), S.set(o.sx || 1, o.sy || 1, o.sz || 1)); g.applyMatrix4(M);
     const c = new THREE.Color(color), j = o.glow ? 1 : .92 + rnd() * .16; for (const v of g.attributes.position.array) t.p.push(v); for (const v of g.attributes.normal.array) t.n.push(v);
     for (let i = 0; i < g.attributes.position.count; i++) t.c.push(c.r * j, c.g * j, c.b * j); return this;
@@ -38,9 +38,28 @@ class Kit {
   }
   blob(r, c, x, y, z, o) { return this.add(new THREE.IcosahedronGeometry(r, 1), c, x, y, z, o); }
   geom(t) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(t.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(t.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(t.c, 3)); return g; }
-  bake(scene) { if (this.a.p.length) { const m = new THREE.Mesh(this.geom(this.a), T.matStone); m.castShadow = m.receiveShadow = true; scene.add(m); } if (this.b.p.length) scene.add(new THREE.Mesh(this.geom(this.b), T.matGlow)); }
+  // painted walls laid just outside a box: door pictures front and back, the third picture on the sides. v = [bottom, top] of the picture to show
+  walls(w, h, d, y0, v, doors, tint, x, y, z, o) {
+    M.compose(V.set(x, y, z), Q.setFromEuler(E.set(0, o.ry || 0, o.rz || 0, 'YXZ')), S.set(1, 1, 1)); const g = .035, W = w / 2, D = d / 2, t = this.w, n = new THREE.Vector3();
+    [[0, 0, 1, W, D], [0, 0, -1, W, D], [1, 0, 0, D, W], [-1, 0, 0, D, W]].forEach(([nx, ny, nz, half, out], i) => {
+      const pan = i < 2 ? doors[i] : 2, flip = i < 2 ? doors[2] : i === 3, u0 = (pan + .004) / 3, u1 = (pan + .996) / 3; n.set(nx, ny, nz).transformDirection(M);
+      for (const [a, b] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) { V.set(nz * a * half + nx * (out + g), y0 + b * h, -nx * a * half + nz * (out + g)).applyMatrix4(M); t.p.push(V.x, V.y, V.z); t.n.push(n.x, n.y, n.z); t.c.push(tint, tint, tint); t.u.push((a > 0) !== flip ? u1 : u0, v[b]); }
+    });
+  }
+  bake(scene) { if (this.w.p.length || this.d.p.length || this.e.p.length) this.dress(scene); if (this.a.p.length) { const m = new THREE.Mesh(this.geom(this.a), T.matStone); m.castShadow = m.receiveShadow = true; scene.add(m); } if (this.b.p.length) scene.add(new THREE.Mesh(this.geom(this.b), T.matGlow)); }
+  // plain doors and windows show until the painted walls have loaded, and stay if they never do
+  dress(scene) {
+    const plain = [new THREE.Mesh(this.geom(this.d), T.matStone), new THREE.Mesh(this.geom(this.e), T.matGlow)]; scene.add(...plain); if (!this.w.p.length) return;
+    const g = this.geom(this.w); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.w.u, 2)); const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    mat.onBeforeCompile = q => { q.uniforms.night = T.sky.night; q.fragmentShader = 'uniform float night;\n' + q.fragmentShader.replace('#include <map_fragment>', `vec4 pic=texture2D(map,vMapUv); float lit=smoothstep(.36,.62,pic.r)*smoothstep(.2,.4,pic.r-pic.b); float lum=dot(pic.rgb,vec3(.3,.6,.1));
+      diffuseColor.rgb*=mix(pow(pic.rgb,vec3(.88))*1.9,mix(vec3(.16,.23,.29)*(.35+lum*1.5),pic.rgb,night),lit);`).replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=pic.rgb*(lit*night*1.25+.16*(1.-night)*(1.-lit));'); };
+    const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.visible = false; scene.add(m);
+    new THREE.TextureLoader().load(this.skin.src, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; mat.map = t; mat.needsUpdate = true; m.visible = true; for (const q of plain) q.visible = false; (T.wallsReady ||= {})[this.town] = true; });
+  }
 }
-T.Kit = Kit;
+// painted house walls: three pictures side by side. floors: where each storey starts, measured up from the bottom edge
+T.wallArt = { london: { src: 'art/walls-london.jpg', floors: [.024, .312, .555, .797, 1] } };
+T.Kit = Kit; const pick = T.rng(777);
 
 // A crooked fae townhouse: upper floors lean out, roof is too big, windows light at dusk
 const house = (k, x, z, ry, w, d, h, wall, roof, y = T.height(x, z) - .8) => {
@@ -48,8 +67,12 @@ const house = (k, x, z, ry, w, d, h, wall, roof, y = T.height(x, z) - .8) => {
   k.box(w, h1 + .8, d, wall, x, y, z, o).box(w * 1.12, h - h1, d * 1.1, wall, x, y + h1 + .8, z, o).box(w * 1.16, .35, d * 1.14, '#3b3038', x, y + h1 + .6, z, o);
   k.gable(w * 1.35, w * (.75 + rnd() * .35), d * 1.25, roof, x, y + h + .7, z, o);
   { const [a, b] = at(w * .28, d * .25); k.box(1, w * .9, 1, '#6d5a5c', a, y + h + .8, b, o); }
-  for (const f of [1, -1]) { const [a, b] = at(0, f * d * .505); k.box(1.2, 2.3, .15, '#2c2a35', a, y + .8, b, { ry });
-    for (let q = 0; q < Math.max(1, Math.floor((h - h1) / 3.2)); q++) for (const u of [-.27, .27]) if (rnd() < .8) { const [a, b] = at(u * w, f * d * .556); k.box(1, 1.35, .12, '#ffd58a', a, y + h1 + 1.7 + q * 3, b, { ry, glow: 1 }); } }
+  for (const f of [1, -1]) { const [a, b] = at(0, f * d * .505); k.box(1.2, 2.3, .15, '#2c2a35', a, y + .8, b, { ry, plain: 1 });
+    for (let q = 0; q < Math.max(1, Math.floor((h - h1) / 3.2)); q++) for (const u of [-.27, .27]) if (rnd() < .8) { const [a, b] = at(u * w, f * d * .556); k.box(1, 1.35, .12, '#ffd58a', a, y + h1 + 1.7 + q * 3, b, { ry, glow: 1, plain: 1 }); } }
+  if (k.skin) {
+    const f = k.skin.floors, lo = clamp(Math.round(h1 / 3), 1, 2), hi = clamp(Math.round((h - h1) / 3), 1, 3), n = pick() < .5 ? 0 : 1, flip = pick() < .5, tint = .88 + pick() * .2, doors = [n, 1 - n, flip];
+    k.walls(w, h1, d, .8, [f[0], f[lo]], doors, tint, x, y, z, o); k.walls(w * 1.12, h - h1, d * 1.1, h1 + .8, [f[4 - hi], f[4]], doors, tint, x, y, z, o);
+  }
   T.solidBox(x, z, w * 1.05, d * 1.05, ry, y + h + 3);
 };
 const tower = (k, x, z, r, h, wall, roof, y = T.height(x, z) - 1.5, seg = 10) => { k.cyl(r, r * 1.12, h, seg, wall, x, y, z).cyl(r * 1.2, r * 1.05, 1.4, seg, wall, x, y + h - .6, z); if (roof) k.cyl(0, r * 1.45, r * 2.6, seg, roof, x, y + h + .8, z); for (let i = 0; i < 3; i++) { const a = rnd() * 6.28; k.box(.8, 1.7, .3, '#ffd58a', x + Math.sin(a) * r * 1.03, y + h * (.4 + i * .17), z + Math.cos(a) * r * 1.03, { ry: a, glow: 1 }); } T.solidRound(x, z, r * 1.12, y + h); };
@@ -135,7 +158,7 @@ const build = {
 T.buildPlaces = scene => {
   T.matStone = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   T.matGlow = new THREE.MeshBasicMaterial({ vertexColors: true });
-  for (const p of T.places) { p.y = T.height(p.x, p.z); const k = new Kit(); build[p.id](k, p); k.bake(scene); }
+  for (const p of T.places) { p.y = T.height(p.x, p.z); const k = new Kit(p.id); build[p.id](k, p); k.bake(scene); }
   const k = new Kit();
   for (let i = 0; i < 6; i++) { arch(k, 220 + i * 7, 14, 5.4, 9, 0, '#b8a99a', i === 4); arch(k, 220 + i * 7, 28, 5.4, 9, 0, '#b8a99a', i === 1 || i === 5); } arch(k, 257, 21, 9, 13, 1.57, '#c7b8a8');
   for (let i = 0; i < 34; i++) { const x = -110 + i * 6.6, z = -76 + Math.sin(i * .35) * 6, x2 = x + 6.6, z2 = -76 + Math.sin((i + 1) * .35) * 6; if (T.RD[T.cellAt((x + x2) / 2, z)] < 11 || rnd() < .16) continue; wall(k, x, z, x2, z2, 1.6 + rnd() * 3, 2, '#9a939b'); }
@@ -143,7 +166,7 @@ T.buildPlaces = scene => {
   // the chalk hare
   const hx = 150, hz = 702, fig = [[[-22,4],[-12,-3],[0,-6],[10,-4],[16,2],[13,8]],[[16,2],[21,-1],[25,2],[22,6],[16,6]],[[20,-1],[14,-10],[6,-14]],[[22,-1],[19,-11],[13,-17]],[[13,8],[20,13],[27,12]],[[-22,4],[-16,10],[-24,15],[-31,13]],[[-10,8],[2,9],[13,8]],[[-22,4],[-27,1]]];
   for (const f of fig) T.ribbon(scene, T.curve(f.map(([a, b]) => [hx + a * .8, hz + b * .8]), 1.5), 1.7, '#f7f4ea');
-  for (const r of T.roadPaths) T.ribbon(scene, r, 3.6, '#b9a382');
+  for (const r of T.roadPaths) T.ribbon(scene, r, 3.6, '#8f7f6b');
 
   // wake-lamps
   const beamMat = T.beamMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { k: { value: 1 } }, vertexShader: 'varying vec2 u;varying vec3 n;varying vec3 v;void main(){u=uv;n=normalMatrix*normal;vec4 p=modelViewMatrix*vec4(position,1.);v=-p.xyz;gl_Position=projectionMatrix*p;}', fragmentShader: 'varying vec2 u;varying vec3 n;varying vec3 v;uniform float k;void main(){float e=abs(dot(normalize(n),normalize(v)));gl_FragColor=vec4(vec3(1.,.96,.68)*pow(1.-u.y,1.6)*e*e*k,1.);}' });

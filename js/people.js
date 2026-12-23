@@ -4,7 +4,7 @@
 const T = TW;
 T.people = [
   { id: 'tam', name: 'Tam Tansy', title: 'Pedlar of doors', place: 'dover', x: 508, z: 694, tall: 2, pitch: 330,
-    greet: 'A visitor! Red coat, wet boots, no idea at all. Oh, you are going to do well here. Tam Tansy. I sell doors. You will want one eventually, everybody does.',
+    greet: 'A visitor! Good coat, wet boots, no idea at all. Oh, you are going to do well here. Tam Tansy. I sell doors. You will want one eventually, everybody does.',
     topics: [
       ['What is this place?', 'The island, after dark got into it. The queen had every lamp put out, and since then nobody can be quite sure who they are talking to. Wake the lamps and folk will thank you. Mostly.'],
       ['Is it dangerous?', 'Only at night, and only outside, and only if you are noticed. Tall reed things with iron hats. We call them Snuffs. Stay in lamplight and they cannot touch you. If one gets close, raise your lantern in its face.'],

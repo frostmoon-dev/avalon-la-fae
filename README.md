@@ -42,3 +42,21 @@ On a phone, the left thumb walks and the right thumb looks.
 | `js/main.js` | the visitor, camera, input, main loop |
 
 The story, characters, art and music are original to this project.
+
+## Picture characters
+
+`js/cutout.js` builds cut-paper puppets out of flat drawings. The visitor has a front, a side and a back view, and turns between them depending on which way they walk. Legs, lantern and sword are separate parts; hair and coat bend in the shader. The drawing is lit for the time of day and casts a moving shadow of its own outline.
+
+The parts are packed into `art/visitor.png`, which is not in the repository yet; without it the game shows the 3D figure. Menu > Picture character switches between the two.
+
+## Painted ground, plants and sky
+
+- `art/ground.jpg`: a square picture that repeats, laid over the island's own colours (`js/terrain.js`).
+- `art/plants.png`: six plants side by side on a clear background: tall grass, dead grass, thistle, fern, pale flowers, bramble (`js/nature.js`).
+- `art/sky.jpg`: grey storm clouds that wrap around the island and are tinted by the hour (`js/nature.js`).
+
+If a picture is missing, the plain ground, grass or sky is used instead.
+
+## Painted walls
+
+`art/walls-<town>.jpg` holds three flat house walls side by side: two with doors, one for the sides. `T.wallArt` in `js/places.js` lists the towns that have one and where each floor starts. Bright amber areas turn to dark glass by day and glow at night. Towns without a picture keep their plain walls.
