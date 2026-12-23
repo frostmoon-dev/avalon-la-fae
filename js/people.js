@@ -154,7 +154,7 @@ T.buildPeople = scene => {
   for (const p of T.people) {
     const q = T.free(p.x, p.z), k = new T.Kit(), lamp = T.places.find(l => l.id === p.place); p.lamp = lamp; F[p.id](k);
     p.x = q.x; p.z = q.z; p.y = T.ground(p.x, p.z, T.height(p.x, p.z) + 3); p.body = new THREE.Group(); p.body.position.set(p.x, p.y, p.z);
-    const m = new THREE.Mesh(k.geom(k.a), T.matStone); m.castShadow = m.receiveShadow = true; p.body.add(m); if (k.b.p.length) p.body.add(new THREE.Mesh(k.geom(k.b), T.matGlow)); p.mesh = m;
+    const m = new THREE.Mesh(k.geom(k.a), T.matStone); m.castShadow = m.receiveShadow = true; p.body.add(m); if (k.b.p.length) p.body.add(new THREE.Mesh(k.geom(k.b), T.matGlow)); p.mesh = m; if (T.dolls[p.id]) p.doll = T.doll(scene, T.dolls[p.id]);
     p.face = p.home = Math.atan2(lamp.x - p.x, lamp.z - p.z); p.body.rotation.y = p.face; scene.add(p.body);
     // the shadow falls away from the lamp, draped over the ground
     p.art = T.shadowImage(p); const dx = p.x - lamp.x, dz = p.z - lamp.z, l = Math.hypot(dx, dz), ux = dx / l, uz = dz / l, W = p.id === 'guest' ? 9 : 3.6, L = p.id === 'guest' ? 30 : 5.6, pos = [], uv = [], ix = [];
@@ -166,8 +166,10 @@ T.buildPeople = scene => {
     c.mesh = new THREE.Group(); const bm = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: .75, blending: THREE.AdditiveBlending, depthWrite: false }); c.mesh.add(new THREE.Mesh(kk.geom(kk.b), bm)); c.mesh.position.set(c.x, c.y, c.z); scene.add(c.mesh);
   }
 };
-T.livePeople = (t, dt, me) => {
+T.livePeople = (t, dt, me, cam) => {
   for (const p of T.people) { const d = Math.hypot(me.x - p.x, me.z - p.z); p.dist = d; p.body.visible = d < 420; if (d > 120) continue; p.dark.visible = !!p.lamp.lit && !p.fighting; p.mesh.castShadow = !p.lamp.lit;
-    if (!p.fighting) { const want = d < 14 && !p.queen ? Math.atan2(me.x - p.x, me.z - p.z) : p.home; let q = want - p.face; q = Math.atan2(Math.sin(q), Math.cos(q)); p.face += q * Math.min(1, dt * 3); p.body.rotation.y = p.queen ? p.home : p.face; const b = Math.sin(t * 1.7 + p.x); p.body.scale.y = 1 + b * .012; p.body.rotation.z = p.queen || p.id === 'cairn' ? 0 : Math.sin(t * .8 + p.z) * .025; p.body.position.y = p.y + (p.id === 'guest' ? .12 + b * .1 : 0); } }
+    if (!p.fighting) { const want = d < 14 && !p.queen ? Math.atan2(me.x - p.x, me.z - p.z) : p.home; let q = want - p.face; q = Math.atan2(Math.sin(q), Math.cos(q)); p.face += q * Math.min(1, dt * 3); p.body.rotation.y = p.queen ? p.home : p.face; const b = Math.sin(t * 1.7 + p.x); p.body.scale.y = 1 + b * .012; p.body.rotation.z = p.queen || p.id === 'cairn' ? 0 : Math.sin(t * .8 + p.z) * .025; p.body.position.y = p.y + (p.id === 'guest' ? .12 + b * .1 : 0); }
+    if (p.doll?.ready) { for (const m of p.body.children) m.visible = false; p.doll.mesh.visible = true; p.doll.live(p, p.face, cam, dt, T.talkingTo() === p, !p.lamp.lit); } }
+  for (const p of T.people) if (p.doll?.ready && p.dist > 120) p.doll.mesh.visible = p.body.visible;
 };
 }

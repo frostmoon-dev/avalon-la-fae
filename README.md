@@ -35,6 +35,7 @@ On a phone, the left thumb walks and the right thumb looks.
 | `js/terrain.js` | the island's shape, roads and ground colour |
 | `js/places.js` | towns, ruins, lamps, collision |
 | `js/nature.js` | sky, sea, woods, grass, animals |
+| `js/drawn.js` | drawn trees, objects, street lamps and fairies |
 | `js/people.js` | the fairies: words, bodies, shadows, clues |
 | `js/danger.js` | Snuffs, the loch, duels |
 | `js/story.js` | conversation, journal, map, endings, saving |
@@ -60,3 +61,22 @@ If a picture is missing, the plain ground, grass or sky is used instead.
 ## Painted walls
 
 `art/walls-<town>.jpg` holds three flat house walls side by side: two with doors, one for the sides. `T.wallArt` in `js/places.js` lists the towns that have one and where each floor starts. Bright amber areas turn to dark glass by day and glow at night. Towns without a picture keep their plain walls.
+
+`walls-dover.webp` works the same way. `clock-london.webp` is one side of the clock tower (door, storeys, clock) and `light-dover.webp` is the lighthouse wall, which goes round twice.
+
+## Drawn surfaces
+
+Square pictures that repeat. Each is divided by its own average colour, so every town keeps its tint.
+
+- `roof`, `stone`, `wood`, `rock` (`.webp`): roofs, walls, jetties and boats, standing stones (`SURF` in `js/places.js`).
+- `snow`, `shore`, `rock`, `road` (`.webp`): mountain tops, beaches, cliffs, and cobbles on roads and town squares (`js/terrain.js`).
+
+## Drawn things
+
+All in `js/drawn.js`. They are flat cut-outs that stand in the world, take its light and cast shadows.
+
+- `art/trees.webp`: oak, autumn oak, bare tree, pine, willow, hawthorn.
+- `art/props.webp`: street lamp, signpost, gravestone, two fences, crates, well, ruined arch, rowing boat.
+- `art/tam.webp`: front, side and back of Tam Tansy. To give another fairy a picture, add an entry to `T.dolls`.
+
+`python3 tools/art.py` turns a raw picture into one of these files (it needs OpenCV and NumPy). If any picture is missing, the plain shapes are shown in its place.
