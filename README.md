@@ -45,4 +45,6 @@ The story, characters, art and music are original to this project.
 
 ## Picture characters
 
-`js/cutout.js` stands a transparent PNG up in the 3D world, turns it to face the camera, lights it for the time of day and gives it a shadow of its own outline. The visitor uses `art/visitor.png`, which is not in the repository yet; without it the game shows the 3D figure. Menu > Picture character switches back to the 3D figure.
+`js/cutout.js` builds cut-paper puppets out of flat drawings. The visitor has a front, a side and a back view, and turns between them depending on which way they walk. Legs, lantern and sword are separate parts; hair and coat bend in the shader. The drawing is lit for the time of day and casts a moving shadow of its own outline.
+
+The parts are packed into `art/visitor.png`, which is not in the repository yet; without it the game shows the 3D figure. Menu > Picture character switches between the two.
