@@ -48,3 +48,7 @@ The story, characters, art and music are original to this project.
 `js/cutout.js` builds cut-paper puppets out of flat drawings. The visitor has a front, a side and a back view, and turns between them depending on which way they walk. Legs, lantern and sword are separate parts; hair and coat bend in the shader. The drawing is lit for the time of day and casts a moving shadow of its own outline.
 
 The parts are packed into `art/visitor.png`, which is not in the repository yet; without it the game shows the 3D figure. Menu > Picture character switches between the two.
+
+## Painted walls
+
+`art/walls-<town>.jpg` holds three flat house walls side by side: two with doors, one for the sides. `T.wallArt` in `js/places.js` lists the towns that have one and where each floor starts. Bright amber areas turn to dark glass by day and glow at night. Towns without a picture keep their plain walls.
