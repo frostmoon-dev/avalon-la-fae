@@ -145,7 +145,7 @@ T.buildGrid = () => {
 
 // Colour of the ground, chosen from height, steepness, latitude and patches of noise
 const paint = () => {
-  const col = h => new THREE.Color(h), K = { sand: col('#d8c6a0'), bed: col('#7fa596'), meadow: col('#7e9c4c'), gold: col('#b9ad57'), wood: col('#4d7049'), heather: col('#8c5c84'), bracken: col('#a9683d'), pine: col('#44685a'), rock: col('#77727f'), dark: col('#5a5766'), snow: col('#f1f4f8'), chalk: col('#f3f0e6'), road: col('#b79f7d') };
+  const col = h => new THREE.Color(h), K = { sand: col('#b3a68d'), bed: col('#5d7a72'), meadow: col('#66754a'), gold: col('#8a8258'), wood: col('#3d5140'), heather: col('#67465f'), bracken: col('#74452f'), pine: col('#354a44'), rock: col('#5f5b68'), dark: col('#454252'), snow: col('#e6eaf0'), chalk: col('#e8e4d9'), road: col('#8f7f6b') };
   const c = new THREE.Color();
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
     const k = j * NX + i, x = X0 + i * CELL, z = Z0 + j * CELL, h = H[k];

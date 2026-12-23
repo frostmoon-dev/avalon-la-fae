@@ -166,7 +166,7 @@ T.buildPlaces = scene => {
   // the chalk hare
   const hx = 150, hz = 702, fig = [[[-22,4],[-12,-3],[0,-6],[10,-4],[16,2],[13,8]],[[16,2],[21,-1],[25,2],[22,6],[16,6]],[[20,-1],[14,-10],[6,-14]],[[22,-1],[19,-11],[13,-17]],[[13,8],[20,13],[27,12]],[[-22,4],[-16,10],[-24,15],[-31,13]],[[-10,8],[2,9],[13,8]],[[-22,4],[-27,1]]];
   for (const f of fig) T.ribbon(scene, T.curve(f.map(([a, b]) => [hx + a * .8, hz + b * .8]), 1.5), 1.7, '#f7f4ea');
-  for (const r of T.roadPaths) T.ribbon(scene, r, 3.6, '#b9a382');
+  for (const r of T.roadPaths) T.ribbon(scene, r, 3.6, '#8f7f6b');
 
   // wake-lamps
   const beamMat = T.beamMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { k: { value: 1 } }, vertexShader: 'varying vec2 u;varying vec3 n;varying vec3 v;void main(){u=uv;n=normalMatrix*normal;vec4 p=modelViewMatrix*vec4(position,1.);v=-p.xyz;gl_Position=projectionMatrix*p;}', fragmentShader: 'varying vec2 u;varying vec3 n;varying vec3 v;uniform float k;void main(){float e=abs(dot(normalize(n),normalize(v)));gl_FragColor=vec4(vec3(1.,.96,.68)*pow(1.-u.y,1.6)*e*e*k,1.);}' });
