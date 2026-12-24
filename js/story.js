@@ -78,13 +78,14 @@ const drawBook = () => { const s = S(), L = T.people.filter(p => s.met[p.id] || 
   const met = s.met[p.id]; d.append(el('h3', met ? p.name : 'Someone you have not met'), el('p', met ? `${p.title}, ${p.lamp.name}` : 'You are carrying something of theirs.', 'q'));
   if (s.truth[p.id]) { d.append(el('p', `The lie: \u201C${p.claims[p.lie]}\u201D`, 'true')); } else { if (s.heard[p.id]?.includes(9)) p.claims.forEach(c => d.append(el('p', '\u201C' + c + '\u201D'))); }
   if (s.shadow[p.id]) d.append(el('p', `Shadow: ${p.shadow} ${s.clue[p.id] ? '' : p.shadowHint}`, 'q')); if (s.clue[p.id]) d.append(el('p', `${p.clue.name}: ${p.clue.text}`)); if (s.debt[p.id] && !s.truth[p.id]) d.append(el('p', 'You owe them something. The Snuffs seem to know.', 'true')); return a; })); };
-let painted; const pct = (x, z) => [((x - T.X0) / (T.NX * T.CELL) * 100) + '%', ((z - T.Z0) / (T.NZ * T.CELL) * 100) + '%'];
+let painted, drawnMap = false; T.picture('art/map.webp', () => { drawnMap = T.mapReady = true; $('mapWrap').classList.add('drawn'); }); // the drawn map covers x -817 to 817 and z -1120 to 1060
+const pct = (x, z) => drawnMap ? [(x + 817.5) / 16.35 + '%', (z + 1120) / 21.8 + '%'] : [((x - T.X0) / (T.NX * T.CELL) * 100) + '%', ((z - T.Z0) / (T.NZ * T.CELL) * 100) + '%'];
 const drawMap = () => {
   if (!painted) { painted = 1; const c = $('mapC').getContext('2d'), im = c.createImageData(T.NX, T.NZ), H = T.H; for (let k = 0; k < H.length; k++) { const h = H[k], sh = T.clamp(1 + (h - (H[k + T.NX + 1] ?? h)) * .055, .6, 1.4); let r, g, b; if (h < 0) { const q = h > -1.6 ? .55 : Math.sin(h * 2.1) > .8 ? .2 : 0; r = 27 + q * 120; g = 49 + q * 120; b = 64 + q * 110; } else { const t = Math.min(1, h / 80); r = (214 - t * 60) * sh; g = (222 - t * 100) * sh; b = (196 - t * 30) * sh; if (T.RD[k] < 3) { r = 190; g = 92; b = 74; } } im.data.set([r, g, b, 255], k * 4); } c.putImageData(im, 0, 0); }
   const s = S(), box = $('mapPins'); box.replaceChildren(); $('mapList').replaceChildren(); const at = (n, x, z) => { [n.style.left, n.style.top] = pct(x, z); box.append(n); return n; };
   for (const p of T.places) { const go = () => { if (T.danger.duel || T.danger.hunted > 0) { T.sheet('map'); T.toast('Not while you are being hunted.'); return; } T.fade(() => { T.sheet('map'); const q = T.free(p.x + 2.6, p.z + 2.6); T.teleport(q.x, q.z); }); }; const b = el('button', '', p.lit ? 'lit' : ''); b.append(el('i')); b.ariaLabel = p.name; b.disabled = !p.lit; b.onclick = go; at(b, p.x, p.z); at(el('span', p.name), p.x, p.z);
     const li = el('li'), q = el('button', p.name); q.append(el('span', p.lit ? 'Travel' : 'Dark')); q.disabled = !p.lit; q.onclick = go; li.append(q); $('mapList').append(li); }
-  for (const w of T.wilds) if (w.known || s.seen.includes(w.name) || s.debt.tam) at(el('span', w.name, 'wild'), w.x, w.z);
+  for (const w of T.wilds) if (w.known || s.seen.includes(w.name) || s.debt.tam) { const n = at(el('span', w.name, 'wild'), w.x, w.z); if (T.places.some(p => Math.abs(p.z + 45 - w.z) < 60 && p.x > w.x && p.x - w.x < 220)) n.style.transform = 'translate(-88%,-50%)'; }
   const m = at(el('div', '', 'me'), T.me.x, T.me.z); m.style.setProperty('--r', (180 - T.facing() * 57.3) + 'deg');
 };
 }
