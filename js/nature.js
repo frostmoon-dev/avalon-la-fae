@@ -4,20 +4,25 @@ const T = TW, { lerp, clamp, ss, noise, fbm, height } = T;
 const U = T.sky = { top: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, sunC: { value: new THREE.Color() }, sun: { value: new THREE.Vector3() }, night: { value: 0 }, time: { value: 0 }, day: { value: 1 } };
 const GLSL = 'float h2(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}float fb(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*vn(p);p=p*2.03+7.1;a*=.5;}return s;}';
 
-const SKY = { skyMap: { value: null }, skyOn: { value: 0 } };
+const SKY = { skyMap: { value: null }, skyOn: { value: 0 }, nitMap: { value: null }, nitOn: { value: 0 } }, SEA = { seaMap: { value: null }, seaOn: { value: 0 } };
 T.buildSky = scene => {
   T.picture('art/sky.jpg', t => { SKY.skyMap.value = t; SKY.skyOn.value = 1; T.skyReady = true; }, { colorSpace: THREE.NoColorSpace, wrapT: THREE.ClampToEdgeWrapping, minFilter: THREE.LinearFilter, generateMipmaps: false });
-  const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { ...U, ...SKY }, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*vec4(mat3(modelViewMatrix)*position,1.);}', fragmentShader: 'varying vec3 d;uniform vec3 top,hor,sunC,sun;uniform float night,time,skyOn;uniform sampler2D skyMap;' + GLSL + `
+  T.picture('art/night.webp', t => { SKY.nitMap.value = t; SKY.nitOn.value = 1; T.nightReady = true; }, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, minFilter: THREE.LinearFilter, generateMipmaps: false });
+  const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { ...U, ...SKY }, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*vec4(mat3(modelViewMatrix)*position,1.);}', fragmentShader: 'varying vec3 d;uniform vec3 top,hor,sunC,sun;uniform float night,time,skyOn,nitOn;uniform sampler2D skyMap,nitMap;' + GLSL + `
   void main(){ vec3 v=normalize(d); float y=max(v.y,0.); vec3 c=mix(hor,top,pow(smoothstep(0.,.62,y),.7));
     float s=max(dot(v,sun),0.); c+=sunC*(pow(s,9.)*.22*(1.-night)+smoothstep(.9992,.9996,s)*1.4*(1.-night));
     vec3 mo=normalize(vec3(-sun.x,max(-sun.y,.0)+.12,-sun.z*.6-.3)); float md=dot(v,mo); float disc=smoothstep(.9968,.9971,md); float bite=smoothstep(.9971,.9975,dot(v,normalize(mo+vec3(.034,.022,0.))));
     c+=vec3(.9,.95,1.)*disc*(1.-bite)*night+vec3(.35,.45,.7)*pow(max(md,0.),90.)*.45*night;
     vec2 q=v.xz/(y+.25)*26.; vec2 g=floor(q); float st=h2(g); vec2 o=fract(q)-.5-(vec2(h2(g+3.),h2(g+9.))-.5)*.6; c+=vec3(.95,.93,1.)*step(.86,st)*smoothstep(.09,.0,length(o))*night*(.6+.4*sin(time*2.+st*90.))*smoothstep(.02,.2,y);
+    float dr=night*nitOn, el0=asin(clamp(v.y,0.,1.));
     if(skyOn<.5){ vec2 p=v.xz/(y+.16); float n=fb(p*1.5+vec2(time*.012,time*.004)); float n2=fb(p*3.1-vec2(time*.02,time*.006)+n*2.); float cl=smoothstep(.3,.62,n*.72+n2*.28)*smoothstep(-.02,.2,y); float thick=smoothstep(.42,.75,n*.6+n2*.4); vec3 lit=mix(hor*1.02+sunC*.05,top*1.5+.03,night); lit=mix(lit,top*.62+hor*.06,thick*(.85-.25*night)); lit+=sunC*pow(s,5.)*.28*(1.-thick)*(1.-night)+vec3(.35,.42,.62)*pow(max(md,0.),26.)*.35*night*(1.-thick*.6); c=mix(c,lit,cl*(.93-.38*night)); }
     else { float el=asin(clamp(v.y,0.,1.)); float g=texture2D(skyMap,vec2(atan(v.x,v.z)/3.14159265+time*.0011,el/1.28)).r; g=mix(g,.17,smoothstep(.85,1.25,el));
       vec3 k=mix(mix(top*.45,hor*.16,.35),hor*1.02+sunC*.06,pow(smoothstep(.02,1.,g),mix(1.55,1.,smoothstep(.0,.25,hor.b)))); k+=sunC*pow(s,4.)*g*.55*(1.-night); vec3 nk=mix(top*.75,hor*1.5,smoothstep(.12,.95,g))+vec3(.42,.5,.7)*pow(max(md,0.),18.)*g*.8; k=mix(k,nk,night);
       float cov=mix(.98,smoothstep(.05,.36,g)*.94,night)*(1.-.92*smoothstep(.9950,.9968,md)*night)*smoothstep(-.01,.13,y); c=mix(c,k,cov); }
-    float au=smoothstep(.05,.35,-v.z)*smoothstep(.06,.25,y)*smoothstep(.75,.3,y); float w=fb(vec2(v.x*5.+time*.03,time*.02)); c+=mix(vec3(.2,.75,.62),vec3(.7,.3,.65),y*1.7)*au*pow(w,2.)*.8*night*(.6+.4*sin(v.x*40.+w*18.));
+    if(dr>.01){ // the painted night: it goes round the sky four times, each copy melting into the next
+      float s0=fract(atan(v.x,v.z)/1.5707963+time*.0009), y0=.04+el0/1.32; vec3 p=mix(texture2D(nitMap,vec2(.14+s0*.86,y0)).rgb,texture2D(nitMap,vec2(.14+(s0-1.)*.86,y0)).rgb,smoothstep(.84,1.,s0)); float br=min(p.r,min(p.g,p.b)), tw=smoothstep(.45,.8,br); p*=1.+tw*(.8*sin(time*2.3+floor(v.x*60.)*7.+floor(v.z*60.)*13.)+.5); p=p*1.5+vec3(.42,.5,.7)*pow(max(md,0.),24.)*.25;
+      p=mix(mix(top,hor,.4)*.8,p,smoothstep(1.32,1.,el0)); p+=vec3(.9,.95,1.)*disc*(1.-bite); c=mix(c,p,dr*smoothstep(.0,.2,y)); }
+    float au=smoothstep(.05,.35,-v.z)*smoothstep(.06,.25,y)*smoothstep(.75,.3,y); float w=fb(vec2(v.x*5.+time*.03,time*.02)); c+=mix(vec3(.2,.75,.62),vec3(.7,.3,.65),y*1.7)*au*pow(w,2.)*.8*night*(1.-.75*nitOn)*(.6+.4*sin(v.x*40.+w*18.));
     gl_FragColor=vec4(c,1.);
     #include <colorspace_fragment>
   }` });
@@ -41,17 +46,22 @@ T.setHour = (h, scene, focus) => {
 T.buildWater = scene => {
   const data = new Uint8Array(T.NX * T.NZ); for (let i = 0; i < data.length; i++) data[i] = clamp((T.H[i] + 14) / 20, 0, 1) * 255;
   const tex = new THREE.DataTexture(data, T.NX, T.NZ, THREE.RedFormat); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
-  const make = lake => new THREE.ShaderMaterial({ transparent: true, uniforms: { ...U, map: { value: tex }, lake: { value: lake } }, vertexShader: 'varying vec3 w;void main(){vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}', fragmentShader: 'varying vec3 w;uniform sampler2D map;uniform vec3 top,hor,sunC,sun;uniform float time,day,night,lake;' + GLSL + `
+  const make = lake => new THREE.ShaderMaterial({ transparent: true, uniforms: { ...U, ...SEA, map: { value: tex }, lake: { value: lake } }, vertexShader: 'varying vec3 w;void main(){vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}', fragmentShader: 'varying vec3 w;uniform sampler2D map;uniform vec3 top,hor,sunC,sun;uniform float time,day,night,lake,seaOn;uniform sampler2D seaMap;' + GLSL + `
   void main(){ vec2 uv=vec2((w.x+760.)/1525.,(w.z+1160.)/2325.); float h=texture2D(map,uv).r*20.-14.; float dep=lake>0.?4.:clamp(-h,0.,14.);
     vec2 p=w.xz; float t=time; float dist=length(cameraPosition-w); float e=.6; float far=exp(-dist*.006);
     float a=vn(p*.16+t*vec2(.35,.2))+.5*vn(p*.42-t*vec2(.3,.42)); float ax=vn((p+vec2(e,0))*.16+t*vec2(.35,.2))+.5*vn((p+vec2(e,0))*.42-t*vec2(.3,.42)); float az=vn((p+vec2(0,e))*.16+t*vec2(.35,.2))+.5*vn((p+vec2(0,e))*.42-t*vec2(.3,.42));
     vec3 n=normalize(vec3((a-ax)*1.1*far,1.,(a-az)*1.1*far)); vec3 v=normalize(cameraPosition-w); float f=pow(1.-max(dot(n,v),0.),4.);
     vec3 c=mix(vec3(.13,.47,.43),vec3(.018,.12,.2),smoothstep(0.,9.,dep)); c*=day; c=mix(c,mix(hor,top,.35),clamp(f*.85+.08,0.,.9));
+    if(seaOn>.5){ // drawn waves: the picture rolls towards the shore and rocks, and a slower copy keeps it from repeating
+      vec2 s=p/mix(30.,22.,lake), sw=vec2(sin(p.y*.09+t*.9),sin(p.x*.07+t*.7))*.022; float rise=.5+.5*sin(p.y*.11+t*.8+vn(p*.05)*5.);
+      vec3 w1=texture2D(seaMap,s+sw+vec2(t*.004,t*.016)).rgb, w2=texture2D(seaMap,mat2(.83,.55,-.55,.83)*s*.43+sw*.6-vec2(t*.003,-t*.006)).rgb; vec3 w=mix(w1,w2,mix(.25,.85,smoothstep(40.,260.,dist))*.8+.15*rise);
+      w*=vec3(1.,1.06,1.05)*(1.15+.5*rise)*day; w=mix(w,vec3(dot(w,vec3(.3,.5,.2)))*vec3(.3,.36,.31),lake); vec3 sh=mix(mix(vec3(.16,.42,.38),vec3(.06,.1,.085),lake)*day,w,smoothstep(.3,mix(5.,2.2,lake),dep)); c=mix(c,mix(sh,mix(hor,top,.35),clamp(f*.42,0.,.6)),mix(.82,.9,lake)*exp(-dist*.0016)); }
     float sp=pow(max(dot(reflect(-v,n),sun),0.),90.); c+=sunC*sp*.8*(1.-night);
     if(lake<.5){ float band=sin(dep*3.2+t*1.1+vn(p*.12)*7.); float fo=smoothstep(.55,.95,band)*smoothstep(2.6,.1,dep)*smoothstep(.3,.6,vn(p*.5+t*.2))+smoothstep(.35,.0,dep); c=mix(c,vec3(.95,.98,.96)*(.35+.65*day),clamp(fo,0.,1.)*.8);}
     float fg=smoothstep(60.,820.,dist); c=mix(c,hor,fg); gl_FragColor=vec4(c,mix(.72,.97,smoothstep(0.,4.,dep)));
     #include <colorspace_fragment>
   }` });
+  T.picture('art/sea.webp', t => { SEA.seaMap.value = t; SEA.seaOn.value = 1; T.seaReady = true; });
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), make(0)); sea.renderOrder = 1; scene.add(sea);
   for (const l of T.lakes) { const m = new THREE.Mesh(new THREE.CircleGeometry(l.r * 1.2, 40).rotateX(-Math.PI / 2), make(1)); m.position.set(l.x, l.y, l.z); m.renderOrder = 1; scene.add(m); }
 };
@@ -133,12 +143,19 @@ T.moveGrass = p => {
 const MN = 34, MR = 62;
 T.buildMist = scene => {
   const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d'); for (let i = 0; i < 26; i++) { const a = 20 + Math.random() * 88, b = 26 + Math.random() * 16, r = 8 + Math.random() * 15, g = x.createRadialGradient(a, b, 0, a, b, r); g.addColorStop(0, 'rgba(255,255,255,.2)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 64); }
-  const map = new THREE.CanvasTexture(c); T.mist = Array.from({ length: MN }, () => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, opacity: 0 })); m.userData = [Math.random() * MR * 2, Math.random() * MR * 2, .7 + Math.random() * .8, Math.random() * 6]; m.renderOrder = 2; scene.add(m); return m; });
+  const map = new THREE.CanvasTexture(c), g = new THREE.PlaneGeometry(1, 1, 12, 1);
+  // each wisp is bent into an arc around the viewer, so it never slices through the flat trees
+  T.mist = Array.from({ length: MN }, () => { const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { map: { value: map }, box: { value: new THREE.Vector4(0, 0, 1, 1) }, tint: { value: new THREE.Color() }, a: { value: 0 }, size: { value: new THREE.Vector2(32, 8) } },
+    vertexShader: 'uniform vec4 box;uniform vec2 size;varying vec2 u;void main(){u=mix(box.xy,box.zw,uv);vec3 o=modelMatrix[3].xyz;vec2 d=o.xz-cameraPosition.xz;float r=max(length(d),4.),k=clamp(position.x*size.x/r,-1.5,1.5),c=cos(k),s=sin(k);vec2 q=vec2(d.x*c-d.y*s,d.x*s+d.y*c);gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition.x+q.x,o.y+position.y*size.y,cameraPosition.z+q.y,1.);}',
+    fragmentShader: 'uniform sampler2D map;uniform vec3 tint;uniform float a;varying vec2 u;void main(){vec4 c=texture2D(map,u);gl_FragColor=vec4(tint,c.a*a);\n#include <colorspace_fragment>\n}' })); m.userData = [Math.random() * MR * 2, Math.random() * MR * 2, .7 + Math.random() * .8, Math.random() * 6]; m.renderOrder = 2; m.frustumCulled = false; scene.add(m); return m; });
+  // the drawn wisps: six shapes in one picture
+  T.picture('art/mist.webp', t => { const maps = [[.00781, .67453, .47168, .98113], [.47949, .67453, .94824, .98113], [.00781, .34906, .47168, .65566], [.47949, .34906, .94824, .65566], [.00781, .02358, .47168, .33019], [.47949, .02358, .94824, .33019]]; T.mist.forEach((m, i) => { const u = m.material.uniforms, r = maps[i % 6]; u.map.value = t; u.box.value.set(...(i % 12 > 5 ? [r[2], r[1], r[0], r[3]] : r)); }); T.mistReady = true; }, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
 };
+const GREY = new THREE.Color();
 T.liveMist = (t, h, me, cam) => {
   const k = .2 + .8 * Math.max(U.night.value * .75, ss(8.6, 6.4, h) * ss(4.6, 6, h), ss(17, 19, h) * ss(22, 20, h)), S = MR * 2;
   for (const m of T.mist) { const [a, b, s, q] = m.userData, u = a + t * .7 * s, x = Math.floor((me.x - MR - u) / S + 1) * S + u, z = Math.floor((me.z - MR - b) / S + 1) * S + b, y = Math.max(height(x, z), 0), d = Math.hypot(x - me.x, z - me.z), e = Math.hypot(x - cam.x, z - cam.z);
-    m.position.set(x, y + 3.1 * s, z); m.scale.set(32 * s, 8.4 * s, 1); m.material.color.copy(U.hor.value).lerp(U.top.value, .15); m.material.opacity = k * .62 * ss(MR, MR * .6, d) * ss(5, 16, e) * (.8 + .2 * Math.sin(t * .3 + q)) * (Math.abs(y - me.y) < 25 ? 1 : 0); m.visible = m.material.opacity > .01; }
+    m.position.set(x, y + 3.1 * s, z); const v = m.material.uniforms; v.size.value.set((T.mistReady ? 36 : 32) * s, (T.mistReady ? 10.5 + Math.sin(t * .23 + q) : 8.4) * s); v.tint.value.copy(U.hor.value).lerp(U.top.value, .15); { const c = v.tint.value, g = c.r * .3 + c.g * .5 + c.b * .2; c.lerp(GREY.setRGB(g, g, g * 1.05), .55); } v.a.value = k * (T.mistReady ? .7 : .62) * ss(MR, MR * .6, d) * ss(5, 16, e) * (.8 + .2 * Math.sin(t * .3 + q)) * (Math.abs(y - me.y) < 25 ? 1 : 0); m.visible = v.a.value > .01; }
 };
 
 // ---- gulls, hares, night motes, and whatever is in the loch

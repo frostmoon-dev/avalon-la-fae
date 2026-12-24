@@ -144,7 +144,7 @@ T.buildGrid = () => {
 };
 
 // Colour of the ground, chosen from height, steepness, latitude and patches of noise
-const MX = T.MX = new Float32Array(NX * NZ * 4), COB = { dover: 20, london: 78, york: 46, salisbury: 24, edinburgh: 66, orkney: 9 };
+const MX = T.MX = new Float32Array(NX * NZ * 4), MZ = T.MZ = new Float32Array(NX * NZ * 4), COB = { dover: 20, london: 78, york: 46, salisbury: 24, edinburgh: 66, orkney: 9 };
 const paint = () => {
   const col = h => new THREE.Color(h), K = { sand: col('#b3a68d'), bed: col('#5d7a72'), meadow: col('#66754a'), gold: col('#8a8258'), wood: col('#3d5140'), heather: col('#67465f'), bracken: col('#74452f'), pine: col('#354a44'), rock: col('#5f5b68'), dark: col('#454252'), snow: col('#e6eaf0'), chalk: col('#e8e4d9'), cobble: col('#756d68'), road: col('#8f7f6b') };
   const c = new THREE.Color();
@@ -163,6 +163,10 @@ const paint = () => {
     // how much of each picture lies here: snow, shore, bare rock, cobbles
     let cob = 0; for (const p of T.places) if (COB[p.id]) cob = Math.max(cob, ss(COB[p.id], COB[p.id] * .72, Math.hypot(x - (p.id === 'edinburgh' ? -112 : p.fx ?? p.x), (z - (p.fz ?? p.z)) * (p.id === 'edinburgh' ? 3 : 1)) + (m - .5) * 14)); cob *= ss(2.6, 4, h) * ss(.7, .4, s);
     c.lerp(K.cobble, cob); MX[k * 4] = ss(60, 76, h + m * 14 - s * 8 + north * 8) * ss(1.3, .8, s); MX[k * 4 + 1] = ss(3.4, 1.7, h); MX[k * 4 + 2] = ss(.55, .9, s) * ss(1.2, 3, h); MX[k * 4 + 3] = cob;
+    // and the wild ground: forest floor, heather moor, marsh, chalk cliff
+    const dry = ss(2.6, 4.4, h) * (1 - cob) * ss(.75, .45, s) * (1 - MX[k * 4]); let wet = 0, rv = 1e9; for (const l of LAKES) wet = Math.max(wet, ss(l.r * 2.3, l.r * 1.3, Math.hypot(x - l.x, z - l.z) + (m - .5) * 16)); for (let i = 1; i < RIVER.length; i++) rv = Math.min(rv, segd(x, z, RIVER[i - 1], RIVER[i]));
+    wet = Math.max(wet, ss(44, 27, rv + (m - .5) * 14), ss(.6, .7, fbm(x / 70 + 300, z / 70)) * ss(12, 7, h));
+    MZ[k * 4] = Math.max(ss(.46, .56, fbm(x / 110 + 60, z / 110 + 60)), ss(92, 70, Math.hypot(x - 195, z - 301) + (m - .5) * 20)) * dry; MZ[k * 4 + 1] = ss(.45, .6, fbm(x / 60 + 90, z / 60)) * lerp(.35, 1, Math.max(north, ss(18, 45, h))) * dry; MZ[k * 4 + 2] = wet * dry; MZ[k * 4 + 3] = Math.max(ss(375, 395, x) * ss(635, 650, z), ss(95, 110, x) * ss(795, 810, z));
     c.multiplyScalar(.9 + m * .2); C[k * 3] = c.r; C[k * 3 + 1] = c.g; C[k * 3 + 2] = c.b;
   }
 };
@@ -170,31 +174,40 @@ const paint = () => {
 // load a picture; if it never arrives the plain colours simply stay
 T.picture = (src, then, set = {}) => new THREE.TextureLoader().load(src, t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; Object.assign(t, { anisotropy: 8, colorSpace: THREE.SRGBColorSpace }, set); then(t); });
 // painted ground: the island's own colours, broken up by a picture of earth, leaves and moss. full: how much of the picture's own hue to keep
-const G = n => ({ value: n }), GND = { gnd: G(null), snw: G(null), sho: G(null), rok: G(null), cob: G(null), gOn: G(0), xOn: G(new THREE.Vector4()) };
+const G = n => ({ value: n }), GND = { pav: G(null), fst: G(null), hea: G(null), mud: G(null), cha: G(null), yOn: G(new THREE.Vector4()), pOn: G(0), gnd: G(null), snw: G(null), sho: G(null), rok: G(null), cob: G(null), gOn: G(0), xOn: G(new THREE.Vector4()) };
 const painted = (mat, full, land) => {
-  mat.onBeforeCompile = q => { Object.assign(q.uniforms, GND); q.vertexShader = 'varying vec3 wp;' + (land ? 'attribute vec4 mx;varying vec4 vm;\n' : '\n') + q.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nwp=position;' + (land ? 'vm=mx;' : ''));
-    q.fragmentShader = 'varying vec3 wp;uniform sampler2D gnd,snw,sho,rok,cob;uniform float gOn;uniform vec4 xOn;' + (land ? 'varying vec4 vm;\n' : '\n') + q.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-    { vec2 p=wp.xz/9.; float away=distance(wp,cameraPosition); vec3 mean=vec3(.145,.134,.081), a=texture2D(gnd,p).rgb/mean, b=texture2D(gnd,mat2(.8,.6,-.6,.8)*p*.31+.37).rgb/mean, far=mix(vec3(1.),b,.45);
+  mat.onBeforeCompile = q => { Object.assign(q.uniforms, GND); q.vertexShader = 'varying vec3 wp;' + (land ? 'attribute vec4 mx,mz;varying vec4 vm,vz;\n' : '\n') + q.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nwp=position;' + (land ? 'vm=mx;vz=mz;' : ''));
+    q.fragmentShader = 'varying vec3 wp;uniform sampler2D gnd' + (land ? ',snw,sho,rok,pav,fst,hea,mud,cha;uniform float pOn;uniform vec4 yOn;varying vec4 vm,vz' : '') + ';uniform float gOn;uniform vec4 xOn;\n' + q.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    #define PICK(A,B,w) ((w)<.02?(A):(w)>.98?(B):mix(A,B,w))
+    { vec2 p=wp.xz/9., pa=dFdx(p), pb=dFdy(p); float away=distance(wp,cameraPosition); vec3 mean=vec3(.145,.134,.081), a=away>120.?vec3(1.):textureGrad(gnd,p,pa,pb).rgb/mean, b=texture2D(gnd,mat2(.8,.6,-.6,.8)*p*.31+.37).rgb/mean, far=mix(vec3(1.),b,.45);
       vec3 d=mix(mix(a,a*b,.4),far,smoothstep(22.,120.,away)), c=diffuseColor.rgb; float l=dot(d,vec3(.34,.45,.21)); float hue=smoothstep(.03,.09,max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b)))*${full.toFixed(2)}, pale=smoothstep(.3,.6,c.b);
       d=mix(vec3(mix(1.,l,.7)),d,hue); d=mix(d,vec3(mix(1.,l,.3)),pale); d=mix(vec3(1.),clamp(d,.25,2.6),gOn);${land ? `
-      vec4 m=clamp(vm,0.,1.)*xOn; vec2 gx=dFdx(wp.xz),gy=dFdy(wp.xz); vec3 dx=dFdx(wp),dy=dFdy(wp),n=abs(normalize(cross(dx,dy))); float soft=l*.5-.25; m.z*=smoothstep(.93,.8,n.y);
+      vec4 m=clamp(vm,0.,1.)*xOn; vec2 gx=dFdx(wp.xz),gy=dFdy(wp.xz); vec3 dx=dFdx(wp),dy=dFdy(wp),n=abs(normalize(cross(dx,dy))); float soft=l*.5-.25; float steep=smoothstep(.66,.42,n.y)*m.x; m.x-=steep; m.z=max(m.z*smoothstep(.93,.8,n.y),steep); m.w=clamp(vm.w,0.,1.)*pOn;
+      vec4 z=clamp(vz,0.,1.)*yOn; float big=smoothstep(26.,90.,away), calm=1.-smoothstep(120.,420.,away)*.6; mat2 tw=mat2(.6,.8,-.8,.6);
+      #define WILD(s,S,mean,gain,k) { vec2 q=wp.xz/S; vec3 t=PICK(textureGrad(s,q,gx/S,gy/S).rgb,textureGrad(s,tw*q*.29+.4,tw*gx*.29/S,tw*gy*.29/S).rgb,big)/mean; float k2=smoothstep(.3,.62,k+soft*.5); d=mix(d,mix(vec3(1.),clamp(t,.15,3.),calm),k2); c=mix(c,mean*gain,k2*.72); }
+      if(z.x>.12) WILD(fst,6.5,vec3(.07,.045,.025),1.75,z.x)
+      if(z.y>.12) WILD(hea,8.5,vec3(.088,.07,.056),1.5,z.y)
+      if(z.z>.12) WILD(mud,9.,vec3(.076,.064,.044),1.6,z.z)
       if(m.y>.01){ vec3 t=textureGrad(sho,wp.xz/8.,gx/8.,gy/8.).rgb/vec3(.343,.311,.244); d=mix(d,mix(t,vec3(1.),smoothstep(60.,260.,away)*.6),smoothstep(.25,.75,m.y+soft)); }
-      if(m.x>.01){ vec3 t=textureGrad(snw,wp.xz/10.,gx/10.,gy/10.).rgb/vec3(.471,.532,.549), t2=textureGrad(snw,wp.zx/47.,gx.yx/47.,gy.yx/47.).rgb/vec3(.471,.532,.549); d=mix(d,mix(t,t2,smoothstep(30.,140.,away))*vec3(.62,.66,.72),smoothstep(.2,.8,m.x)); }
-      if(m.w>.01){ vec3 t=textureGrad(cob,wp.xz/4.4,gx/4.4,gy/4.4).rgb/vec3(.1,.083,.061); d=mix(d,clamp(mix(t,vec3(1.),smoothstep(40.,160.,away)*.7),.15,2.2),smoothstep(.3,.7,m.w+soft)); }
-      if(m.z>.01){ float k=smoothstep(.35,.65,n.x/(n.x+n.z+1e-4)); vec3 mr=vec3(.299,.29,.245), t=mix(textureGrad(rok,wp.xy/13.,dx.xy/13.,dy.xy/13.).rgb,textureGrad(rok,wp.zy/13.,dx.zy/13.,dy.zy/13.).rgb,k)/mr, t2=mix(textureGrad(rok,wp.xy/52.+.3,dx.xy/52.,dy.xy/52.).rgb,textureGrad(rok,wp.zy/52.+.3,dx.zy/52.,dy.zy/52.).rgb,k)/mr; d=mix(d,clamp(mix(t,t2,smoothstep(70.,260.,away)),.15,2.),smoothstep(.15,.6,m.z)); }` : ''}
-      diffuseColor.rgb*=d; }`); };
+      if(m.x>.01){ vec3 t=PICK(textureGrad(snw,wp.xz/10.,gx/10.,gy/10.).rgb,textureGrad(snw,wp.zx/47.,gx.yx/47.,gy.yx/47.).rgb,smoothstep(30.,140.,away))/vec3(.471,.532,.549); d=mix(d,t*vec3(.62,.66,.72),smoothstep(.2,.8,m.x)); }
+      if(m.w>.01){ vec3 t=textureGrad(pav,wp.xz/6.,gx/6.,gy/6.).rgb/vec3(.09,.089,.075); d=mix(d,clamp(mix(t,vec3(1.),smoothstep(60.,220.,away)*.7),.15,2.6),smoothstep(.3,.7,m.w+soft)); }
+      if(m.z>.01){ float k=smoothstep(.35,.65,n.x/(n.x+n.z+1e-4)); vec3 mr=vec3(.299,.29,.245), t=PICK(PICK(textureGrad(rok,wp.xy/13.,dx.xy/13.,dy.xy/13.).rgb,textureGrad(rok,wp.zy/13.,dx.zy/13.,dy.zy/13.).rgb,k),PICK(textureGrad(rok,wp.xy/52.+.3,dx.xy/52.,dy.xy/52.).rgb,textureGrad(rok,wp.zy/52.+.3,dx.zy/52.,dy.zy/52.).rgb,k),smoothstep(70.,260.,away))/mr; d=mix(d,clamp(t,.15,2.),smoothstep(.15,.6,m.z));
+        if(z.w>.01){ vec2 a1=vec2(wp.x,wp.y)/17., a2=vec2(wp.z,wp.y)/17.; vec3 q=PICK(textureGrad(cha,a1,dx.xy/17.,dy.xy/17.).rgb,textureGrad(cha,a2,dx.zy/17.,dy.zy/17.).rgb,k); float w=smoothstep(.15,.6,m.z)*z.w; d=mix(d,q/vec3(.603,.565,.471),w); c=mix(c,vec3(.62,.6,.54),w*.8); } }
+      d=mix(vec3(1.),d,max(smoothstep(.1,.4,abs(dot(normalize(cross(dx,dy)),normalize(cameraPosition-wp)))),smoothstep(.86,.95,n.y))); // a slope seen edge-on: no streaks` : ''}
+      diffuseColor.rgb=c*d; }`); };
   mat.customProgramCacheKey = () => 'ground' + full + !!land; return mat;
 };
 
 T.buildMesh = scene => {
-  T.picture('art/ground.jpg', t => { GND.gnd.value = t; GND.gOn.value = 1; T.groundReady = true; }); let got = 0; [['snw', 'snow', 'x'], ['sho', 'shore', 'y'], ['rok', 'rock', 'z'], ['cob', 'road', 'w']].forEach(([u, f, c]) => T.picture(`art/${f}.webp`, t => { GND[u].value = t; GND.xOn.value[c] = 1; T.landReady = ++got === 4; }));
+  T.picture('art/ground.jpg', t => { GND.gnd.value = t; GND.gOn.value = 1; T.groundReady = true; }); const FEW = { anisotropy: 4 }; let got = 0; [['snw', 'snow', 'x'], ['sho', 'shore', 'y'], ['rok', 'rock', 'z'], ['cob', 'road', 'w']].forEach(([u, f, c]) => T.picture(`art/${f}.webp`, t => { GND[u].value = t; GND.xOn.value[c] = 1; T.landReady = ++got === 9; }, FEW));
+  [['fst', 'forest', 'x'], ['hea', 'heather', 'y'], ['mud', 'mud', 'z'], ['cha', 'chalk', 'w'], ['pav', 'paving']].forEach(([u, f, c]) => T.picture(`art/${f}.webp`, t => { GND[u].value = t; if (c) GND.yOn.value[c] = 1; else GND.pOn.value = 1; T.landReady = ++got === 9; }, FEW));
   const mat = painted(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), .8, true), S = 38;
   for (let cj = 0; cj < NZ - 1; cj += S) for (let ci = 0; ci < NX - 1; ci += S) {
-    const w = Math.min(S, NX - 1 - ci), d = Math.min(S, NZ - 1 - cj), pos = [], col = [], mix = [], idx = []; let top = -99;
-    for (let j = 0; j <= d; j++) for (let i = 0; i <= w; i++) { const k = (cj + j) * NX + ci + i; pos.push(X0 + (ci + i) * CELL, H[k], Z0 + (cj + j) * CELL); col.push(C[k * 3], C[k * 3 + 1], C[k * 3 + 2]); mix.push(MX[k * 4], MX[k * 4 + 1], MX[k * 4 + 2], MX[k * 4 + 3]); top = Math.max(top, H[k]); }
+    const w = Math.min(S, NX - 1 - ci), d = Math.min(S, NZ - 1 - cj), pos = [], col = [], mix = [], wild = [], idx = []; let top = -99;
+    for (let j = 0; j <= d; j++) for (let i = 0; i <= w; i++) { const k = (cj + j) * NX + ci + i; pos.push(X0 + (ci + i) * CELL, H[k], Z0 + (cj + j) * CELL); col.push(C[k * 3], C[k * 3 + 1], C[k * 3 + 2]); mix.push(MX[k * 4], MX[k * 4 + 1], MX[k * 4 + 2], MX[k * 4 + 3]); wild.push(MZ[k * 4], MZ[k * 4 + 1], MZ[k * 4 + 2], MZ[k * 4 + 3]); top = Math.max(top, H[k]); }
     if (top < -11) continue;
     for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) { const a = j * (w + 1) + i, b = a + 1, c = a + w + 1; idx.push(a, c, b, b, c, c + 1); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('mx', new THREE.Float32BufferAttribute(mix, 4)); g.setIndex(idx); g.computeVertexNormals();
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('mx', new THREE.Float32BufferAttribute(mix, 4)); g.setAttribute('mz', new THREE.Float32BufferAttribute(wild, 4)); g.setIndex(idx); g.computeVertexNormals();
     const m = new THREE.Mesh(g, mat); m.receiveShadow = true; scene.add(m);
   }
 };
