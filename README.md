@@ -34,6 +34,7 @@ On a phone, the left thumb walks and the right thumb looks.
 | --- | --- |
 | `js/terrain.js` | the island's shape, roads and ground colour |
 | `js/places.js` | towns, ruins, lamps, collision |
+| `js/models.js` | houses and landmarks made in Blender (generated, do not edit) |
 | `js/nature.js` | sky, sea, mist, woods, grass |
 | `js/drawn.js` | drawn trees, objects, street lamps and fairies |
 | `js/wild.js` | beasts, the loch creature, townsfolk, and the clutter of towns and woods |
@@ -66,6 +67,17 @@ If a picture is missing, the plain ground, grass or sky is used instead.
 `art/walls-<town>.jpg` holds three flat house walls side by side: two with doors, one for the sides. `T.wallArt` in `js/places.js` lists the towns that have one and where each floor starts. Bright amber areas turn to dark glass by day and glow at night. Towns without a picture keep their plain walls.
 
 `walls-dover.webp` works the same way. `clock-london.webp` is one side of the clock tower (door, storeys, clock) and `light-dover.webp` is the lighthouse wall, which goes round twice. `cathedral-salisbury`, `minster-york`, `gate-york` and `castle-edinburgh` (`.webp`) each hold a front, a side and a tower wall for one landmark; `glass` in `T.wallArt` says which colour lights up at night.
+
+## Buildings from Blender
+
+`tools/build_models.py` builds every house, church, tower, town wall, bridge arch and standing stone in Blender and writes `js/models.js`. Windows, doors and beams in the painted walls are listed in the script by their place in the picture, and are pushed in or out of the wall there. Soft shadows are baked into the corners.
+
+```
+python3 -m venv v && v/bin/pip install bpy numpy
+v/bin/python tools/build_models.py
+```
+
+The detailed buildings show when you are near a town; from far away, or if `js/models.js` or a wall picture is missing, simple ones stand in for them (`T.livePlaces` in `js/places.js`).
 
 ## Drawn surfaces
 
